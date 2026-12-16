@@ -1,0 +1,359 @@
+import { signInWithPopup, signOut, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-auth.js";
+import { doc, getDoc, setDoc, collection, getDocs, onSnapshot, query, orderBy, serverTimestamp } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
+
+import { auth, db, provider, state, ROLE_TABS, escapeHtml, formatSGD, getMillis, todayISO } from "./core.js";
+import { renderSubmissionsHub, renderVettingHub } from "./vetting.js";
+import { renderScheduleAndHq } from "./schedule.js";
+import { renderOpsHub, renderTaskManager } from "./ops.js";
+import { renderHardSkillsHub, renderReflectionBoard } from "./cadet.js";
+import { renderAdminPanel } from "./admin.js";
+
+let unsubscribes = [];
+
+const screens = {
+  loading: document.getElementById('loading-screen'),
+  login: document.getElementById('login-screen'),
+  pending: document.getElementById('pending-screen'),
+  app: document.getElementById('app-shell')
+};
+
+function showScreen(name) {
+  Object.entries(screens).forEach(([key, el]) => el.classList.toggle('hidden', key !== name));
+}
+
+function clearListeners() {
+  unsubscribes.forEach(fn => fn());
+  unsubscribes = [];
+}
+
+// Auth Buttons
+document.getElementById('google-login-btn').addEventListener('click', async () => {
+  const errEl = document.getElementById('login-error');
+  errEl.classList.add('hidden');
+  try {
+    await signInWithPopup(auth, provider);
+  } catch (err) {
+    errEl.textContent = err.code === 'auth/unauthorized-domain'
+      ? 'Domain not authorized yet. Add your GitHub Pages domain in Firebase Console → Authentication → Settings → Authorized domains.'
+      : err.message;
+    errEl.classList.remove('hidden');
+  }
+});
+
+const handleLogout = () => { clearListeners(); signOut(auth); };
+document.getElementById('logout-btn').addEventListener('click', handleLogout);
+document.getElementById('pending-logout-btn').addEventListener('click', handleLogout);
+
+// Admin Role Preview Switcher
+document.getElementById('preview-role-select').addEventListener('change', (e) => {
+  state.activeRoleView = e.target.value;
+  state.activeTab = getVisibleTabs()[0].id;
+  renderNavAndContent();
+});
+
+// Auth Listener
+onAuthStateChanged(auth, async (user) => {
+  clearListeners();
+  if (!user) {
+    state.currentUserProfile = null;
+    showScreen('login');
+    return;
+  }
+
+  showScreen('loading');
+  try {
+    const email = user.email.trim().toLowerCase();
+    const userRef = doc(db, 'users', email);
+    const userSnap = await getDoc(userRef);
+
+    if (userSnap.exists()) {
+      state.currentUserProfile = { email, ...userSnap.data() };
+    } else {
+      const existingUsers = await getDocs(collection(db, 'users'));
+      if (existingUsers.empty) {
+        const initialAdmin = {
+          name: user.displayName || 'Honorary Officer',
+          rank: 'HO',
+          role: 'HO',
+          level: 'N/A',
+          isAdmin: true,
+          createdAt: serverTimestamp()
+        };
+        await setDoc(userRef, initialAdmin);
+        state.currentUserProfile = { email, ...initialAdmin };
+      } else {
+        document.getElementById('pending-email').textContent = email;
+        showScreen('pending');
+        return;
+      }
+    }
+
+    state.activeRoleView = state.currentUserProfile.role;
+    const lvlStr = state.currentUserProfile.level && state.currentUserProfile.level !== 'N/A'
+      ? ` • ${state.currentUserProfile.level}` : '';
+    document.getElementById('user-subtitle').textContent =
+      `${state.currentUserProfile.rank} ${state.currentUserProfile.name} • ${state.currentUserProfile.role}${lvlStr}${state.currentUserProfile.isAdmin ? ' (Website Admin)' : ''}`;
+
+    const previewWrap = document.getElementById('preview-role-wrap');
+    if (state.currentUserProfile.isAdmin) {
+      previewWrap.classList.remove('hidden');
+      document.getElementById('preview-role-select').value = state.activeRoleView;
+    } else {
+      previewWrap.classList.add('hidden');
+    }
+
+    startRealtimeListeners();
+    state.activeTab = getVisibleTabs()[0].id;
+    renderNavAndContent();
+    showScreen('app');
+  } catch (err) {
+    console.error('Portal initialization error:', err);
+    const errEl = document.getElementById('login-error');
+    errEl.textContent = `Could not load portal: ${err.message}`;
+    errEl.classList.remove('hidden');
+    showScreen('login');
+  }
+});
+
+function startRealtimeListeners() {
+  const onErr = (name) => (err) => console.warn(`Listener error (${name}):`, err.message);
+  const role = state.currentUserProfile?.role;
+  const isAdmin = state.currentUserProfile?.isAdmin;
+  const isCommand = isAdmin || ['TO', 'HO'].includes(role);
+
+  unsubscribes.push(
+    onSnapshot(query(collection(db, 'resources'), orderBy('createdAt', 'desc')), (snap) => {
+      state.allResources = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+      if (state.activeTab === 'hardskills') renderContent();
+    }, onErr('resources'))
+  );
+
+  unsubscribes.push(
+    onSnapshot(query(collection(db, 'reflections'), orderBy('createdAt', 'desc')), (snap) => {
+      state.allReflections = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+      if (['reflections', 'overview'].includes(state.activeTab)) renderContent();
+    }, onErr('reflections'))
+  );
+
+  unsubscribes.push(
+    onSnapshot(collection(db, 'lessonPlans'), (snap) => {
+      state.allLessonPlans = snap.docs
+        .map(d => ({ id: d.id, ...d.data() }))
+        .sort((a, b) => getMillis(b.updatedAt || b.createdAt) - getMillis(a.updatedAt || a.createdAt));
+      if (['submissions', 'vetting', 'overview'].includes(state.activeTab)) renderContent();
+    }, onErr('lessonPlans'))
+  );
+
+  unsubscribes.push(
+    onSnapshot(collection(db, 'trainingNotices'), (snap) => {
+      state.allTrainingNotices = snap.docs
+        .map(d => ({ id: d.id, ...d.data() }))
+        .sort((a, b) => (b.trainingDate || '').localeCompare(a.trainingDate || ''));
+      if (['submissions', 'vetting', 'schedule', 'overview'].includes(state.activeTab)) renderContent();
+    }, onErr('trainingNotices'))
+  );
+
+  unsubscribes.push(
+    onSnapshot(collection(db, 'tasks'), (snap) => {
+      state.allTasks = snap.docs
+        .map(d => ({ id: d.id, ...d.data() }))
+        .sort((a, b) => getMillis(b.createdAt) - getMillis(a.createdAt));
+      if (['tasks', 'ops', 'overview'].includes(state.activeTab)) renderContent();
+    }, onErr('tasks'))
+  );
+
+  unsubscribes.push(
+    onSnapshot(collection(db, 'hqActivities'), (snap) => {
+      state.allHqActivities = snap.docs
+        .map(d => ({ id: d.id, ...d.data() }))
+        .sort((a, b) => (a.date || '').localeCompare(b.date || ''));
+      if (['schedule', 'overview'].includes(state.activeTab)) renderContent();
+    }, onErr('hqActivities'))
+  );
+
+  // Command-only collections (matches role-locked Firestore rules)
+  if (isCommand) {
+    unsubscribes.push(
+      onSnapshot(collection(db, 'attendance'), (snap) => {
+        state.allAttendance = snap.docs
+          .map(d => ({ id: d.id, ...d.data() }))
+          .sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+        if (state.selectedAttendanceId && !state.allAttendance.some(a => a.id === state.selectedAttendanceId)) {
+          state.selectedAttendanceId = state.allAttendance[0]?.id || null;
+        }
+        if (!state.selectedAttendanceId && state.allAttendance.length > 0) {
+          state.selectedAttendanceId = state.allAttendance[0].id;
+        }
+        if (['ops', 'overview'].includes(state.activeTab)) renderContent();
+      }, onErr('attendance'))
+    );
+
+    unsubscribes.push(
+      onSnapshot(collection(db, 'budgetItems'), (snap) => {
+        state.allBudgetItems = snap.docs
+          .map(d => ({ id: d.id, ...d.data() }))
+          .sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+        if (['ops', 'overview'].includes(state.activeTab)) renderContent();
+      }, onErr('budgetItems'))
+    );
+
+    unsubscribes.push(
+      onSnapshot(doc(db, 'settings', 'unitBudget'), (snap) => {
+        if (snap.exists()) {
+          state.budgetSettings = { ...state.budgetSettings, ...snap.data() };
+          if (['ops', 'overview'].includes(state.activeTab)) renderContent();
+        }
+      }, onErr('unitBudget'))
+    );
+  }
+
+  if (isCommand || role === 'CI') {
+    unsubscribes.push(
+      onSnapshot(collection(db, 'users'), (snap) => {
+        state.allUsers = snap.docs.map(d => ({ email: d.id, ...d.data() }));
+        if (['admin', 'ops', 'overview'].includes(state.activeTab)) renderContent();
+      }, onErr('users'))
+    );
+  }
+}
+
+export function getVisibleTabs() {
+  const tabs = [...(ROLE_TABS[state.activeRoleView] || ROLE_TABS.Cadet)];
+  if (state.currentUserProfile?.isAdmin) {
+    tabs.push({ id: 'admin', label: '⚙️ Admin' });
+  }
+  return tabs;
+}
+
+export function renderNavAndContent() {
+  const navEl = document.getElementById('nav-tabs');
+  const tabs = getVisibleTabs();
+  navEl.innerHTML = tabs.map(t => `
+    <button data-tab="${t.id}" class="tab-btn whitespace-nowrap px-4 py-3 text-xs font-semibold border-b-2 transition ${
+      state.activeTab === t.id
+        ? 'border-gold-400 text-gold-400'
+        : 'border-transparent text-slate-300 hover:text-white'
+    }">${t.label}</button>
+  `).join('');
+
+  navEl.querySelectorAll('.tab-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      state.activeTab = btn.dataset.tab;
+      renderNavAndContent();
+    });
+  });
+
+  renderContent();
+}
+
+export function renderContent() {
+  const main = document.getElementById('main-content');
+  switch (state.activeTab) {
+    case 'overview': return renderCommandOverview(main);
+    case 'vetting': return renderVettingHub(main);
+    case 'submissions': return renderSubmissionsHub(main);
+    case 'schedule': return renderScheduleAndHq(main);
+    case 'ops': return renderOpsHub(main);
+    case 'tasks': return renderTaskManager(main);
+    case 'hardskills': return renderHardSkillsHub(main);
+    case 'reflections': return renderReflectionBoard(main);
+    case 'admin':
+      if (state.currentUserProfile?.isAdmin) return renderAdminPanel(main);
+      break;
+  }
+}
+
+function renderCommandOverview(container) {
+  const pendingLPs = state.allLessonPlans.filter(lp => lp.status === 'Pending');
+  const pendingUTNsForCI = state.allTrainingNotices.filter(n => n.status === 'Pending CI Vetting');
+  const pendingUTNsForTO = state.allTrainingNotices.filter(n => n.status === 'Pending TO Approval');
+  const openTasks = state.allTasks.filter(t => t.status !== 'Done');
+  const today = todayISO();
+  const upcomingHq = state.allHqActivities.filter(a => (a.date || '') >= today).slice(0, 3);
+  const recentReflections = state.allReflections.slice(0, 3);
+  const totalSpent = state.allBudgetItems.reduce((sum, i) => sum + Number(i.amount || 0), 0);
+  const remainingBudget = Number(state.budgetSettings.annualAllocation || 0) - totalSpent;
+
+  container.innerHTML = `
+    <div class="space-y-6">
+      <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
+        <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-5">
+          <p class="text-xs font-semibold text-slate-500 uppercase">UTNs Awaiting Action</p>
+          <p class="text-3xl font-extrabold text-amber-600 mt-1">${pendingUTNsForTO.length + pendingUTNsForCI.length}</p>
+          <p class="text-[11px] text-slate-400 mt-1">${pendingUTNsForTO.length} TO Approval • ${pendingUTNsForCI.length} CI Vet</p>
+        </div>
+        <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-5">
+          <p class="text-xs font-semibold text-slate-500 uppercase">Pending Lesson Plans</p>
+          <p class="text-3xl font-extrabold text-blue-700 mt-1">${pendingLPs.length}</p>
+          <p class="text-[11px] text-slate-400 mt-1">${state.allLessonPlans.length} total submitted</p>
+        </div>
+        <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-5">
+          <p class="text-xs font-semibold text-slate-500 uppercase">Open Unit Tasks</p>
+          <p class="text-3xl font-extrabold text-navy-900 mt-1">${openTasks.length}</p>
+          <p class="text-[11px] text-slate-400 mt-1">${state.allTasks.length - openTasks.length} completed</p>
+        </div>
+        <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-5">
+          <p class="text-xs font-semibold text-slate-500 uppercase">Budget Remaining</p>
+          <p class="text-2xl font-extrabold ${remainingBudget >= 0 ? 'text-emerald-700' : 'text-red-600'} mt-1">${formatSGD(remainingBudget)}</p>
+          <p class="text-[11px] text-slate-400 mt-1">${state.allAttendance.length} roll calls • ${state.allUsers.length || '—'} members</p>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-6">
+          <div class="flex items-center justify-between mb-4">
+            <h2 class="text-base font-bold text-navy-900">Upcoming HQ Activities</h2>
+            <button data-jump="schedule" class="jump-btn text-xs text-navy-700 font-semibold hover:underline">Open Schedule →</button>
+          </div>
+          ${upcomingHq.length === 0 ? `
+            <p class="text-xs text-slate-400 py-4 text-center">No upcoming HQ activities logged yet.</p>
+          ` : `
+            <div class="space-y-3">
+              ${upcomingHq.map(a => `
+                <div class="border border-slate-100 bg-slate-50 rounded-xl p-3.5">
+                  <div class="flex items-center justify-between">
+                    <span class="text-xs font-bold text-navy-700">${escapeHtml(a.date)}</span>
+                    <span class="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-800">${escapeHtml(a.audience || 'All Cadets')}</span>
+                  </div>
+                  <p class="text-sm font-bold text-navy-900 mt-0.5">${escapeHtml(a.title)}</p>
+                  <p class="text-xs text-slate-500">${escapeHtml(a.venue || 'HQ / External')}</p>
+                </div>
+              `).join('')}
+            </div>
+          `}
+        </div>
+
+        <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-6">
+          <div class="flex items-center justify-between mb-4">
+            <h2 class="text-base font-bold text-navy-900">Recent Cadet Reflections</h2>
+            <button data-jump="reflections" class="jump-btn text-xs text-navy-700 font-semibold hover:underline">View Board →</button>
+          </div>
+          ${recentReflections.length === 0 ? `
+            <p class="text-xs text-slate-400 py-4 text-center">No reflections posted yet.</p>
+          ` : `
+            <div class="space-y-3">
+              ${recentReflections.map(r => `
+                <div class="border border-slate-100 bg-slate-50 rounded-xl p-3.5">
+                  <div class="flex items-center justify-between gap-2">
+                    <span class="text-xs font-bold text-navy-900">${escapeHtml(r.authorName)}</span>
+                    <span class="text-[10px] font-semibold px-2 py-0.5 rounded-full ${r.comments?.length ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-700'}">
+                      ${r.comments?.length ? `${r.comments.length} Reply` : 'Needs Reply'}
+                    </span>
+                  </div>
+                  <p class="text-xs text-slate-600 mt-1 line-clamp-2">${escapeHtml(r.body)}</p>
+                </div>
+              `).join('')}
+            </div>
+          `}
+        </div>
+      </div>
+    </div>
+  `;
+
+  container.querySelectorAll('.jump-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      state.activeTab = btn.dataset.jump;
+      renderNavAndContent();
+    });
+  });
+}
