@@ -1,0 +1,938 @@
+import { doc, setDoc, addDoc, updateDoc, deleteDoc, collection, arrayUnion, writeBatch, serverTimestamp } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
+import {
+  db, state, escapeHtml, todayISO, daysUntil, isPastDate, formatDate,
+  getUpcomingBirthdays, getPendingActionItemsForRole, isTaskAssignedToUser,
+  navigateTo, profileIdFromEmail, BADGE_CATALOG, TROPHY_PRESETS
+} from "./core.js";
+
+// ==========================================
+// BADGE CRITERIA MODAL (INJECTED ONCE)
+// ==========================================
+function ensureBadgeModal() {
+  if (document.getElementById('badge-info-modal')) return;
+  const wrap = document.createElement('div');
+  wrap.id = 'badge-info-modal';
+  wrap.className = 'hidden fixed inset-0 bg-black/70 z-50 flex items-center justify-center p-4';
+  wrap.innerHTML = `
+    <div class="bg-white rounded-2xl shadow-2xl max-w-md w-full overflow-hidden">
+      <div class="bg-navy-900 text-white px-5 py-4 flex items-center justify-between gap-3">
+        <div class="flex items-center gap-2.5 min-w-0">
+          <span id="bm-icon" class="text-2xl"></span>
+          <div class="truncate">
+            <h3 id="bm-title" class="font-bold text-base truncate"></h3>
+            <p id="bm-sub" class="text-[11px] text-gold-400"></p>
+          </div>
+        </div>
+        <button id="bm-close" class="text-xs bg-white/15 hover:bg-white/25 px-3 py-1.5 rounded-lg transition shrink-0">Close ✕</button>
+      </div>
+      <div id="bm-body" class="p-5 space-y-4 max-h-[70vh] overflow-y-auto"></div>
+    </div>
+  `;
+  document.body.appendChild(wrap);
+  wrap.addEventListener('click', (e) => { if (e.target === wrap) wrap.classList.add('hidden'); });
+  document.getElementById('bm-close').addEventListener('click', () => wrap.classList.add('hidden'));
+}
+
+function openBadgeInfoModal(badgeId) {
+  ensureBadgeModal();
+  const badge = BADGE_CATALOG.find(b => b.id === badgeId);
+  if (!badge) return;
+
+  const cadetProfiles = state.allProfiles.filter(p => ['Cadet', 'CL'].includes(p.role));
+  const holders = cadetProfiles
+    .filter(p => p.badges && p.badges[badge.id])
+    .sort((a, b) => (b.level || '').localeCompare(a.level || '') || (a.name || '').localeCompare(b.name || ''));
+
+  document.getElementById('bm-icon').textContent = badge.icon;
+  document.getElementById('bm-title').textContent = badge.name;
+  document.getElementById('bm-sub').textContent = `${badge.tier === 1 ? 'Tier 1 • Pinnacle Honour' : badge.group} • Typical: ${badge.typicalLevel}`;
+
+  document.getElementById('bm-body').innerHTML = `
+    <div>
+      <h4 class="text-xs font-bold uppercase text-slate-500 mb-2">How to Earn It</h4>
+      <ul class="space-y-1.5 text-xs text-slate-700 list-disc pl-4">
+        ${badge.criteria.map(c => `<li>${escapeHtml(c)}</li>`).join('')}
+      </ul>
+    </div>
+
+    <div class="border-t border-slate-100 pt-3">
+      <h4 class="text-xs font-bold uppercase text-slate-500 mb-2">SPS NPCC Holders (${holders.length})</h4>
+      ${holders.length === 0 ? `
+        <p class="text-xs text-slate-400">No cadets logged with this badge yet — be the first!</p>
+      ` : `
+        <div class="flex flex-wrap gap-1.5">
+          ${holders.map(h => {
+            const val = h.badges[badge.id];
+            const lvlSuffix = typeof val === 'string' && val !== 'Earned' ? ` (${val})` : '';
+            return `
+              <button data-jump-profile="${escapeHtml(h.id)}" class="bm-holder-btn text-xs bg-slate-100 hover:bg-emerald-50 hover:text-emerald-900 border border-slate-200 px-2.5 py-1 rounded-lg transition">
+                <strong>${escapeHtml(h.rank)} ${escapeHtml(h.name)}</strong>
+                <span class="text-slate-500">• ${escapeHtml(h.level || h.role)}${escapeHtml(lvlSuffix)}</span>
+              </button>
+            `;
+          }).join('')}
+        </div>
+      `}
+    </div>
+  `;
+
+  document.querySelectorAll('.bm-holder-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      state.homeSelectedProfileId = btn.dataset.jumpProfile;
+      document.getElementById('badge-info-modal').classList.add('hidden');
+      const main = document.getElementById('main-content');
+      if (main) renderHomePage(main);
+    });
+  });
+
+  document.getElementById('badge-info-modal').classList.remove('hidden');
+}
+
+// ==========================================
+// MAIN HOME PAGE RENDERER
+// ==========================================
+export function renderHomePage(container) {
+  const profile = state.currentUserProfile;
+  const role = state.activeRoleView;
+  const isInstructor = ['TO', 'HO', 'CI'].includes(role);
+  const myProfileId = profileIdFromEmail(profile?.email || '');
+
+  // Only Cadets & CLs have Digital Trophy Cases
+  const trophyProfiles = state.allProfiles
+    .filter(p => ['Cadet', 'CL'].includes(p.role))
+    .sort((a, b) => (b.level || '').localeCompare(a.level || '') || (a.name || '').localeCompare(b.name || ''));
+
+  // Default selected profile: own profile if Cadet/CL, otherwise first Cadet/CL in list
+  if (!state.homeSelectedProfileId || !trophyProfiles.some(p => p.id === state.homeSelectedProfileId)) {
+    const mine = trophyProfiles.find(p => p.id === myProfileId);
+    state.homeSelectedProfileId = mine ? mine.id : (trophyProfiles[0]?.id || null);
+  }
+  const activeProfile = trophyProfiles.find(p => p.id === state.homeSelectedProfileId) || null;
+
+  // Birthdays (from public-within-unit profiles so everyone can celebrate)
+  const upcomingBdays = getUpcomingBirthdays(state.allProfiles.length > 0 ? state.allProfiles : state.allUsers, 31);
+  const todayBdays = upcomingBdays.filter(b => b.isToday);
+  const monthBdays = upcomingBdays.filter(b => !b.isToday).slice(0, 8);
+
+  // Next Milestone Countdown (Custom milestone OR next upcoming HQ Activity)
+  let milestoneTitle = state.unitHome?.milestoneTitle || '';
+  let milestoneDate = state.unitHome?.milestoneDate || '';
+  let milestoneDays = milestoneDate ? daysUntil(milestoneDate) : null;
+  if (!milestoneTitle || milestoneDays === null || milestoneDays < 0) {
+    const nextHq = state.allHqActivities.find(a => !isPastDate(a.date));
+    if (nextHq) {
+      milestoneTitle = nextHq.title;
+      milestoneDate = nextHq.date;
+      milestoneDays = daysUntil(nextHq.date);
+    } else {
+      milestoneTitle = '';
+      milestoneDays = null;
+    }
+  }
+
+  // Quiet work shortcut count (never loud)
+  const pendingVetting = getPendingActionItemsForRole(role, profile?.email);
+  const openManualTasks = state.allTasks.filter(t =>
+    t.status !== 'Done' && isTaskAssignedToUser(t, role, profile)
+  );
+  const quietTargetTab = role === 'TO' || role === 'HO' ? 'vetting'
+    : role === 'CI' ? (pendingVetting.length > 0 ? 'vetting' : 'tasks')
+    : 'tasks';
+  const quietCount = (role === 'TO' || role === 'HO')
+    ? pendingVetting.length
+    : pendingVetting.length + openManualTasks.length;
+
+  // Recent Custom Trophies across all Cadets & CLs (latest 5)
+  const recentHonours = [];
+  trophyProfiles.forEach(p => {
+    (p.trophies || []).forEach(tr => {
+      recentHonours.push({
+        ...tr,
+        recipientId: p.id,
+        recipientName: `${p.rank} ${p.name}`,
+        recipientLevel: p.level || p.role
+      });
+    });
+  });
+  recentHonours.sort((a, b) => (b.awardedAtMs || 0) - (a.awardedAtMs || 0));
+  const latestHonours = recentHonours.slice(0, 5);
+
+  // Filtered Cadet/CL directory for browsing
+  const filteredProfiles = trophyProfiles.filter(p => {
+    const matchSq = state.homeProfileSquadFilter === 'All' || (p.level || '') === state.homeProfileSquadFilter;
+    const q = state.homeProfileSearch.trim().toLowerCase();
+    const matchQ = !q || (p.name || '').toLowerCase().includes(q) || (p.rank || '').toLowerCase().includes(q);
+    return matchSq && matchQ;
+  });
+
+  // Check if roster needs syncing (instructors only)
+  const rosterCadetsCount = state.allUsers.filter(u => ['Cadet', 'CL'].includes(u.role)).length;
+  const needsSync = isInstructor && state.allUsers.length > 0 && state.allProfiles.length < state.allUsers.length;
+
+  // Active Pulse Poll
+  const poll = state.unitHome?.poll || null;
+  const pollVotes = poll ? state.allPollVotes.filter(v => v.pollId === poll.id) : [];
+  const myVoteDoc = poll ? pollVotes.find(v => v.voterId === myProfileId) : null;
+
+  container.innerHTML = `
+    <div class="space-y-6">
+
+      <!-- 1. WELCOME HERO (PATRICKIAN GREEN + NPCC NAVY) -->
+      <section class="relative overflow-hidden rounded-2xl bg-gradient-to-br from-navy-900 via-navy-800 to-emerald-950 text-white shadow-lg border border-emerald-800/40 p-6">
+        <div class="absolute top-0 left-0 right-0 h-1.5 bg-gradient-to-r from-emerald-500 via-gold-400 to-emerald-500"></div>
+        <div class="flex flex-col md:flex-row md:items-center justify-between gap-4">
+          <div class="space-y-1.5">
+            <div class="inline-flex items-center gap-2 text-[11px] font-bold uppercase tracking-wider text-emerald-300">
+              <span>St. Patrick's School NPCC</span>
+              <span>•</span>
+              <span class="text-gold-400">Unit Clubhouse</span>
+            </div>
+            <h2 class="text-2xl sm:text-3xl font-extrabold tracking-tight">
+              Welcome back, ${escapeHtml(profile?.rank || '')} ${escapeHtml(profile?.name || 'Cadet')}
+            </h2>
+            <p class="text-xs text-slate-300">
+              Explore unit achievements, celebrate milestones, and cheer on your squadmates.
+            </p>
+          </div>
+
+          <!-- Milestone Countdown Card -->
+          <div class="bg-white/10 backdrop-blur-sm border border-white/15 rounded-xl px-4 py-3 min-w-[210px] shrink-0">
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-[10px] font-bold uppercase tracking-wider text-gold-400">Next Milestone</span>
+              ${isInstructor ? `<button id="edit-milestone-btn" class="text-[10px] text-slate-300 hover:text-white underline">Edit</button>` : ''}
+            </div>
+            ${milestoneTitle && milestoneDays !== null ? `
+              <div class="text-sm font-bold text-white mt-0.5 truncate">${escapeHtml(milestoneTitle)}</div>
+              <div class="text-xs text-emerald-300 font-semibold mt-0.5">
+                ${milestoneDays === 0 ? 'Happening Today!' : milestoneDays === 1 ? 'Tomorrow' : `In ${milestoneDays} days`}
+                <span class="text-slate-300 font-normal">(${escapeHtml(milestoneDate)})</span>
+              </div>
+            ` : `
+              <div class="text-xs text-slate-300 mt-1">No upcoming milestone set yet.</div>
+            `}
+          </div>
+        </div>
+
+        <!-- Quiet, Calm Work Shortcut Pill -->
+        <div class="mt-4 pt-3 border-t border-white/10 flex flex-wrap items-center justify-between gap-2">
+          <div class="flex items-center gap-2 text-xs text-slate-300">
+            <span class="w-2 h-2 rounded-full ${quietCount > 0 ? 'bg-gold-400' : 'bg-emerald-400'}"></span>
+            <span>${quietCount > 0 ? `${quietCount} item${quietCount > 1 ? 's' : ''} waiting whenever you're ready` : 'All caught up on unit tasks'}</span>
+          </div>
+          <button id="quiet-work-btn" class="text-xs font-semibold text-gold-400 hover:text-white transition">
+            ${quietCount > 0 ? `Go to ${quietTargetTab === 'vetting' ? 'Vetting Queue' : 'My Tasks'} →` : 'View Schedule & HQ →'}
+          </button>
+        </div>
+      </section>
+
+      <!-- 2. LIVE BIRTHDAY CELEBRATION BANNER (UNIT-WIDE, MM-DD ONLY) -->
+      ${todayBdays.length > 0 ? `
+        <section class="bg-gradient-to-r from-amber-50 via-yellow-50 to-emerald-50 border border-amber-300 rounded-2xl p-4 shadow-sm flex flex-wrap items-center justify-between gap-3">
+          <div class="flex items-center gap-3">
+            <span class="text-3xl">🎉</span>
+            <div>
+              <h3 class="text-sm font-extrabold text-navy-900">Happy Birthday!</h3>
+              <p class="text-xs text-slate-700">
+                Wishing ${todayBdays.map(b => `<strong>${escapeHtml(b.rank)} ${escapeHtml(b.name)}</strong>`).join(' & ')} a great year ahead!
+              </p>
+            </div>
+          </div>
+          <span class="text-[11px] font-bold px-3 py-1 rounded-full bg-amber-200 text-amber-900">🎂 Unit Celebration</span>
+        </section>
+      ` : ''}
+
+      ${monthBdays.length > 0 ? `
+        <div class="bg-white rounded-2xl shadow-sm border border-slate-200 px-5 py-3.5 flex flex-wrap items-center gap-2">
+          <span class="text-xs font-bold text-navy-900 shrink-0 mr-1">🎂 Upcoming Birthdays:</span>
+          ${monthBdays.map(b => `
+            <span class="text-[11px] bg-slate-50 border border-slate-200 text-slate-700 px-2.5 py-1 rounded-full">
+              <strong>${escapeHtml(b.name)}</strong> • ${escapeHtml(b.birthdayLabel)}
+            </span>
+          `).join('')}
+        </div>
+      ` : ''}
+
+      <!-- 3. UNIT-WIDE DIGITAL TROPHY CASE (CADETS & CLs ONLY) -->
+      <section class="bg-white rounded-2xl shadow-sm border border-slate-200 p-6 space-y-5">
+        <div class="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h2 class="text-xl font-bold text-navy-900">🏆 SPS NPCC Digital Trophy Case</h2>
+            <p class="text-xs text-slate-500 mt-0.5">Browse Cadet & Cadet Leader uniform badges, pinnacle honours, and special unit trophies. Tap any badge to view how to earn it.</p>
+          </div>
+          ${needsSync ? `
+            <button id="sync-profiles-btn" class="text-xs bg-emerald-600 hover:bg-emerald-700 text-white font-semibold px-3.5 py-2 rounded-lg transition">
+              ↻ Sync Unit Roster (${rosterCadetsCount} Cadets/CLs)
+            </button>
+          ` : ''}
+        </div>
+
+        <!-- Instructor Awarding Controls (TO, HO, CI Only) -->
+        ${isInstructor ? renderInstructorAwardPanel(trophyProfiles) : ''}
+
+        <!-- Recent Unit Honours Feed -->
+        ${latestHonours.length > 0 ? `
+          <div class="bg-gradient-to-r from-amber-50/70 to-slate-50 border border-amber-200/80 rounded-xl p-4 space-y-2">
+            <div class="text-[11px] font-bold uppercase tracking-wide text-amber-900">✨ Recent Unit Honours</div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+              ${latestHonours.map(h => `
+                <button data-select-prof="${escapeHtml(h.recipientId)}" class="select-prof-btn text-left bg-white hover:bg-amber-50/60 border border-slate-200 rounded-lg p-2.5 flex items-start gap-2.5 transition">
+                  <span class="text-xl shrink-0">${escapeHtml(h.icon || '🏆')}</span>
+                  <div class="min-w-0">
+                    <div class="text-xs font-bold text-navy-900 truncate">${escapeHtml(h.title)}</div>
+                    <div class="text-[11px] text-slate-600 truncate">${escapeHtml(h.recipientName)} (${escapeHtml(h.recipientLevel)})</div>
+                    <div class="text-[10px] text-slate-400 truncate">By ${escapeHtml(h.awardedBy || 'Instructor')} • ${escapeHtml(h.dateLabel || '')}</div>
+                  </div>
+                </button>
+              `).join('')}
+            </div>
+          </div>
+        ` : ''}
+
+        <!-- Unit-Wide Cadet/CL Directory + Selected Trophy Case -->
+        ${trophyProfiles.length === 0 ? `
+          <div class="border border-dashed border-slate-300 rounded-xl p-10 text-center space-y-2">
+            <p class="text-sm font-semibold text-slate-600">No Cadet or Cadet Leader profiles synced yet.</p>
+            <p class="text-xs text-slate-400">
+              ${isInstructor
+                ? 'Click "Sync Unit Roster" above (or add Cadets/CLs in the Admin Panel) to populate the unit trophy case.'
+                : 'Your officers and CIs are setting up the unit trophy case — check back soon!'}
+            </p>
+          </div>
+        ` : `
+          <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+            <!-- Left: Cadet / CL Selector -->
+            <div class="lg:col-span-4 space-y-3">
+              <div class="flex items-center gap-1.5 flex-wrap">
+                ${['All', 'Sec 4', 'Sec 3', 'Sec 2', 'Sec 1'].map(sq => `
+                  <button data-hsq="${sq}" class="hsq-btn px-2.5 py-1 rounded-full text-[11px] font-semibold transition ${
+                    state.homeProfileSquadFilter === sq ? 'bg-navy-900 text-gold-400' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                  }">${sq}</button>
+                `).join('')}
+              </div>
+              <input
+                type="text"
+                id="home-prof-search"
+                value="${escapeHtml(state.homeProfileSearch)}"
+                placeholder="Find a cadet or senior..."
+                class="w-full border border-slate-300 rounded-lg px-3 py-1.5 text-xs focus:outline-none focus:border-navy-700"
+              />
+              <div class="space-y-1.5 max-h-[460px] overflow-y-auto pr-1">
+                ${filteredProfiles.map(p => {
+                  const badgeCount = Object.keys(p.badges || {}).filter(k => p.badges[k]).length;
+                  const trophyCount = (p.trophies || []).length;
+                  const isSelected = p.id === activeProfile?.id;
+                  const isMe = p.id === myProfileId;
+                  return `
+                    <button data-select-prof="${escapeHtml(p.id)}" class="select-prof-btn w-full text-left rounded-xl p-3 border transition flex items-center justify-between gap-2 ${
+                      isSelected
+                        ? 'bg-navy-900 text-white border-navy-900 shadow-sm'
+                        : 'bg-slate-50 hover:bg-slate-100 border-slate-200 text-navy-900'
+                    }">
+                      <div class="min-w-0">
+                        <div class="text-xs font-bold truncate">
+                          ${escapeHtml(p.rank)} ${escapeHtml(p.name)}
+                          ${isMe ? `<span class="text-[10px] font-semibold ml-1 ${isSelected ? 'text-gold-400' : 'text-emerald-700'}">(You)</span>` : ''}
+                        </div>
+                        <div class="text-[11px] ${isSelected ? 'text-slate-300' : 'text-slate-500'}">${escapeHtml(p.level || p.role)} • ${escapeHtml(p.role)}</div>
+                      </div>
+                      <div class="text-right shrink-0 text-[11px] font-semibold ${isSelected ? 'text-gold-400' : 'text-slate-500'}">
+                        <div>🎖️ ${badgeCount}</div>
+                        ${trophyCount > 0 ? `<div>🏆 ${trophyCount}</div>` : ''}
+                      </div>
+                    </button>
+                  `;
+                }).join('')}
+              </div>
+            </div>
+
+            <!-- Right: Selected Cadet/CL 3-Tier Trophy Case -->
+            <div class="lg:col-span-8">
+              ${activeProfile ? renderProfileTrophyCase(activeProfile, isInstructor, activeProfile.id === myProfileId) : ''}
+            </div>
+          </div>
+        `}
+      </section>
+
+      <!-- 4. UNIT SHOUTOUTS & 1-QUESTION PULSE POLL -->
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <!-- Unit Shoutouts Wall -->
+        <section class="bg-white rounded-2xl shadow-sm border border-slate-200 p-6 space-y-4">
+          <div>
+            <h3 class="text-base font-bold text-navy-900">📣 Unit Shoutouts</h3>
+            <p class="text-xs text-slate-500">Drop a quick kudos or appreciation for your squadmates, CLs, or instructors.</p>
+          </div>
+
+          <form id="shoutout-form" class="flex gap-2">
+            <input type="text" id="shoutout-input" maxlength="160" required placeholder="e.g. Props to Sec 1 for sharp foot drills today!" class="flex-1 border border-slate-300 rounded-lg px-3 py-2 text-xs focus:outline-none focus:border-navy-700" />
+            <button type="submit" class="bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold px-4 py-2 rounded-lg transition shrink-0">
+              Post
+            </button>
+          </form>
+
+          ${state.allShoutouts.length === 0 ? `
+            <p class="text-xs text-slate-400 text-center py-4">No shoutouts yet — start the hype!</p>
+          ` : `
+            <div class="space-y-2.5 max-h-72 overflow-y-auto pr-1">
+              ${state.allShoutouts.slice(0, 15).map(s => `
+                <div class="bg-slate-50 border border-slate-200/80 rounded-xl p-3 flex items-start justify-between gap-2">
+                  <div class="min-w-0">
+                    <p class="text-xs text-slate-800 leading-relaxed">${escapeHtml(s.message)}</p>
+                    <div class="text-[10px] text-slate-400 mt-1">
+                      <strong class="text-navy-800">${escapeHtml(s.authorName)}</strong> (${escapeHtml(s.authorRole)}) • ${formatDate(s.createdAt)}
+                    </div>
+                  </div>
+                  ${isInstructor ? `<button data-del-shout="${s.id}" class="del-shout-btn text-[11px] text-red-400 hover:text-red-600 shrink-0">✕</button>` : ''}
+                </div>
+              `).join('')}
+            </div>
+          `}
+        </section>
+
+        <!-- Unit Pulse Poll -->
+        <section class="bg-white rounded-2xl shadow-sm border border-slate-200 p-6 space-y-4">
+          <div class="flex items-start justify-between gap-2">
+            <div>
+              <h3 class="text-base font-bold text-navy-900">📊 Unit Pulse Poll</h3>
+              <p class="text-xs text-slate-500">Quick 1-question check-in for the whole unit.</p>
+            </div>
+          </div>
+
+          ${poll && poll.question ? `
+            <div class="space-y-3">
+              <h4 class="text-sm font-bold text-navy-900">${escapeHtml(poll.question)}</h4>
+              <div class="space-y-2">
+                ${(poll.options || []).map((opt, idx) => {
+                  const count = pollVotes.filter(v => v.optionIndex === idx).length;
+                  const pct = pollVotes.length > 0 ? Math.round((count / pollVotes.length) * 100) : 0;
+                  const isMyChoice = myVoteDoc && myVoteDoc.optionIndex === idx;
+                  return `
+                    <button data-vote-idx="${idx}" class="poll-vote-btn w-full text-left relative overflow-hidden rounded-xl border p-3 transition ${
+                      isMyChoice ? 'border-emerald-500 bg-emerald-50/40 ring-1 ring-emerald-200' : 'border-slate-200 hover:bg-slate-50'
+                    }">
+                      <div class="absolute inset-y-0 left-0 ${isMyChoice ? 'bg-emerald-200/50' : 'bg-slate-100'} transition-all" style="width: ${pct}%"></div>
+                      <div class="relative flex items-center justify-between gap-2 text-xs">
+                        <span class="font-semibold text-navy-900">${isMyChoice ? '✓ ' : ''}${escapeHtml(opt)}</span>
+                        <span class="font-bold text-slate-600 shrink-0">${pct}% (${count})</span>
+                      </div>
+                    </button>
+                  `;
+                }).join('')}
+              </div>
+              <p class="text-[11px] text-slate-400">${pollVotes.length} total vote${pollVotes.length === 1 ? '' : 's'} • Tap any option to vote or switch.</p>
+            </div>
+          ` : `
+            <div class="border border-dashed border-slate-200 rounded-xl p-6 text-center">
+              <p class="text-xs text-slate-500">No active unit poll right now.</p>
+            </div>
+          `}
+
+          ${isInstructor ? `
+            <details class="border-t border-slate-100 pt-3">
+              <summary class="cursor-pointer text-xs font-bold text-navy-700 hover:underline">➕ Create / Replace Active Poll (TO / HO / CI)</summary>
+              <form id="poll-create-form" class="mt-3 space-y-2.5">
+                <input type="text" id="poll-q" required placeholder="e.g. Post-camp welfare: Bubble tea or Pizza?" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-xs focus:outline-none focus:border-navy-700" />
+                <input type="text" id="poll-opts" required placeholder="Options separated by commas (e.g. Bubble Tea, Pizza, Ice Cream)" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-xs focus:outline-none focus:border-navy-700" />
+                <div class="flex items-center gap-2">
+                  <button type="submit" class="bg-navy-800 hover:bg-navy-700 text-white text-xs font-semibold px-4 py-1.5 rounded-lg transition">Publish Poll</button>
+                  ${poll ? `<button type="button" id="poll-clear-btn" class="text-xs text-red-500 hover:underline">Close Poll</button>` : ''}
+                </div>
+              </form>
+            </details>
+          ` : ''}
+        </section>
+      </div>
+    </div>
+  `;
+
+  bindHomeEvents(container, { isInstructor, myProfileId, quietTargetTab, quietCount, trophyProfiles, activeProfile, poll });
+}
+
+// ==========================================
+// 3-TIER TROPHY CASE RENDERER (CADET / CL)
+// ==========================================
+function renderProfileTrophyCase(p, isInstructor, isMe) {
+  const earnedBadges = p.badges || {};
+  const tier1 = BADGE_CATALOG.filter(b => b.tier === 1);
+  const tier2Groups = ['Policing & Community', 'Outdoor & Skills', 'National Education & Drill'];
+  const trophies = [...(p.trophies || [])].sort((a, b) => (b.awardedAtMs || 0) - (a.awardedAtMs || 0));
+
+  const earnedCount = BADGE_CATALOG.filter(b => earnedBadges[b.id]).length;
+
+  return `
+    <div class="border border-slate-200 rounded-2xl p-5 bg-slate-50/40 space-y-5">
+      <!-- Profile Header -->
+      <div class="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-slate-200">
+        <div class="flex items-center gap-3">
+          <div class="w-12 h-12 rounded-xl bg-navy-900 text-gold-400 flex items-center justify-center font-extrabold text-sm shadow-sm">
+            ${escapeHtml((p.level || p.role).replace('Sec ', 'S'))}
+          </div>
+          <div>
+            <h3 class="text-lg font-extrabold text-navy-900">
+              ${escapeHtml(p.rank)} ${escapeHtml(p.name)}
+              ${isMe ? `<span class="text-xs font-semibold text-emerald-700 ml-1">(Your Trophy Case)</span>` : ''}
+            </h3>
+            <p class="text-xs text-slate-500">${escapeHtml(p.level || 'N/A')} • ${escapeHtml(p.role)} • <strong>${earnedCount}/${BADGE_CATALOG.length}</strong> Badges • <strong>${trophies.length}</strong> Special Trophies</p>
+          </div>
+        </div>
+      </div>
+
+      <!-- TIER 1: PINNACLE & PRESTIGE SPOTLIGHT -->
+      <div class="space-y-2.5">
+        <div class="flex items-center justify-between">
+          <h4 class="text-xs font-extrabold uppercase tracking-wide text-amber-800">🌟 Tier 1 — Pinnacle & Prestige Honours</h4>
+          <span class="text-[10px] text-slate-400">Tap any badge for criteria</span>
+        </div>
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+          ${tier1.map(b => {
+            const earned = !!earnedBadges[b.id];
+            return `
+              <button data-badge-info="${b.id}" class="badge-info-btn text-center rounded-xl p-3 border transition ${
+                earned
+                  ? 'bg-gradient-to-b from-amber-50 to-yellow-50/70 border-gold-400 shadow-sm hover:shadow'
+                  : 'bg-white/60 border-slate-200 opacity-50 hover:opacity-80 grayscale'
+              }">
+                <div class="text-2xl">${b.icon}</div>
+                <div class="text-xs font-bold text-navy-900 mt-1 leading-tight">${escapeHtml(b.name)}</div>
+                <div class="text-[10px] font-semibold mt-0.5 ${earned ? 'text-amber-700' : 'text-slate-400'}">
+                  ${earned ? '✓ Earned' : 'Locked'}
+                </div>
+              </button>
+            `;
+          }).join('')}
+        </div>
+      </div>
+
+      <!-- TIER 2: STANDARD PROFICIENCY BADGES (CLUSTERED + PROGRESSIVE SLOTS) -->
+      <div class="space-y-3">
+        <h4 class="text-xs font-extrabold uppercase tracking-wide text-navy-800">🎖️ Tier 2 — Uniform Proficiency Badges</h4>
+        <div class="space-y-3">
+          ${tier2Groups.map(grp => {
+            const grpBadges = BADGE_CATALOG.filter(b => b.tier === 2 && b.group === grp);
+            return `
+              <div>
+                <div class="text-[11px] font-bold text-slate-500 mb-1.5">${escapeHtml(grp)}</div>
+                <div class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-2">
+                  ${grpBadges.map(b => {
+                    const val = earnedBadges[b.id];
+                    const earned = !!val;
+                    const levelTag = typeof val === 'string' && val !== 'Earned' ? val : (earned ? 'Earned' : '');
+                    return `
+                      <button data-badge-info="${b.id}" class="badge-info-btn text-left rounded-xl p-2.5 border transition flex items-center gap-2 ${
+                        earned
+                          ? 'bg-white border-emerald-300 shadow-sm hover:border-emerald-400'
+                          : 'bg-slate-100/70 border-slate-200 opacity-55 hover:opacity-85 grayscale'
+                      }">
+                        <span class="text-lg shrink-0">${b.icon}</span>
+                        <div class="min-w-0">
+                          <div class="text-[11px] font-bold text-navy-900 leading-tight truncate">${escapeHtml(b.name)}</div>
+                          <div class="text-[10px] font-semibold ${earned ? 'text-emerald-700' : 'text-slate-400'}">
+                            ${earned ? `✓ ${escapeHtml(levelTag)}` : (b.progressive ? b.progressive[0] : 'Not yet')}
+                          </div>
+                        </div>
+                      </button>
+                    `;
+                  }).join('')}
+                </div>
+              </div>
+            `;
+          }).join('')}
+        </div>
+      </div>
+
+      <!-- TIER 3: SPECIAL UNIT TROPHIES -->
+      <div class="space-y-2.5 pt-2 border-t border-slate-200">
+        <h4 class="text-xs font-extrabold uppercase tracking-wide text-emerald-800">🏆 Tier 3 — Special Unit Trophies (${trophies.length})</h4>
+        ${trophies.length === 0 ? `
+          <div class="bg-white border border-dashed border-slate-200 rounded-xl p-5 text-center">
+            <p class="text-xs text-slate-400">No special unit trophies awarded yet.</p>
+          </div>
+        ` : `
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            ${trophies.map(tr => `
+              <div class="bg-white border border-emerald-200 rounded-xl p-3.5 flex items-start justify-between gap-2 shadow-sm">
+                <div class="flex items-start gap-2.5 min-w-0">
+                  <span class="text-2xl shrink-0">${escapeHtml(tr.icon || '🏆')}</span>
+                  <div class="min-w-0">
+                    <div class="text-xs font-bold text-navy-900">${escapeHtml(tr.title)}</div>
+                    ${tr.citation ? `<p class="text-[11px] text-slate-600 mt-0.5">${escapeHtml(tr.citation)}</p>` : ''}
+                    <div class="text-[10px] text-slate-400 mt-1">Awarded by ${escapeHtml(tr.awardedBy || 'Instructor')} • ${escapeHtml(tr.dateLabel || '')}</div>
+                  </div>
+                </div>
+                ${isInstructor ? `<button data-rm-trophy-prof="${escapeHtml(p.id)}" data-rm-trophy-id="${escapeHtml(tr.id)}" class="rm-trophy-btn text-[11px] text-red-400 hover:text-red-600 shrink-0" title="Remove trophy">✕</button>` : ''}
+              </div>
+            `).join('')}
+          </div>
+        `}
+      </div>
+    </div>
+  `;
+}
+
+// ==========================================
+// INSTRUCTOR BULK AWARD PANEL (TO / HO / CI)
+// ==========================================
+function renderInstructorAwardPanel(trophyProfiles) {
+  return `
+    <details class="bg-slate-50 border border-slate-200 rounded-xl overflow-hidden">
+      <summary class="px-4 py-3 cursor-pointer font-bold text-xs text-navy-900 flex items-center justify-between hover:bg-slate-100">
+        <span>🏅 Award Uniform Badge or Custom Trophy (Bulk / Individual)</span>
+        <span class="text-[10px] font-semibold text-slate-500">TO / HO / CI</span>
+      </summary>
+      <div class="px-4 pb-4 pt-3 border-t border-slate-200 space-y-4">
+        <div class="inline-flex bg-white border border-slate-200 p-1 rounded-xl">
+          <button type="button" data-asub="trophy" class="award-sub-btn px-3 py-1 rounded-lg text-xs font-bold transition ${
+            state.awardSubTab === 'trophy' ? 'bg-navy-900 text-gold-400' : 'text-slate-600'
+          }">🏆 Custom Trophy</button>
+          <button type="button" data-asub="badge" class="award-sub-btn px-3 py-1 rounded-lg text-xs font-bold transition ${
+            state.awardSubTab === 'badge' ? 'bg-navy-900 text-gold-400' : 'text-slate-600'
+          }">🎖️ Uniform Badge</button>
+        </div>
+
+        <form id="instructor-award-form" class="space-y-3">
+          ${state.awardSubTab === 'trophy' ? `
+            <div class="flex flex-wrap gap-1.5">
+              ${TROPHY_PRESETS.map(pr => `
+                <button type="button" data-preset-title="${escapeHtml(pr.title)}" data-preset-icon="${escapeHtml(pr.icon)}" class="trophy-preset-btn text-[11px] bg-white hover:bg-amber-50 border border-slate-200 px-2.5 py-1 rounded-full transition">
+                  ${pr.icon} ${escapeHtml(pr.title)}
+                </button>
+              `).join('')}
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-4 gap-2.5">
+              <div>
+                <label class="block text-[11px] font-semibold text-slate-700 mb-1">Icon</label>
+                <input type="text" id="aw-icon" value="🏆" maxlength="4" required class="w-full border border-slate-300 rounded-lg px-2.5 py-1.5 text-sm bg-white text-center" />
+              </div>
+              <div class="sm:col-span-3">
+                <label class="block text-[11px] font-semibold text-slate-700 mb-1">Trophy Title</label>
+                <input type="text" id="aw-title" required placeholder="e.g. Best in PT / Campcraft Ace" class="w-full border border-slate-300 rounded-lg px-3 py-1.5 text-xs bg-white" />
+              </div>
+            </div>
+            <div>
+              <label class="block text-[11px] font-semibold text-slate-700 mb-1">Short Citation (Optional)</label>
+              <input type="text" id="aw-citation" placeholder="e.g. Fastest 2.4km run during Dec Camp!" class="w-full border border-slate-300 rounded-lg px-3 py-1.5 text-xs bg-white" />
+            </div>
+          ` : `
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+              <div class="sm:col-span-2">
+                <label class="block text-[11px] font-semibold text-slate-700 mb-1">Select Uniform Badge</label>
+                <select id="aw-badge-id" class="w-full border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs bg-white">
+                  <optgroup label="Tier 1 — Pinnacle">
+                    ${BADGE_CATALOG.filter(b => b.tier === 1).map(b => `<option value="${b.id}">${b.icon} ${escapeHtml(b.name)}</option>`).join('')}
+                  </optgroup>
+                  <optgroup label="Tier 2 — Proficiencies">
+                    ${BADGE_CATALOG.filter(b => b.tier === 2).map(b => `<option value="${b.id}">${b.icon} ${escapeHtml(b.name)}${b.progressive ? ` (${b.progressive.join(' / ')})` : ''}</option>`).join('')}
+                  </optgroup>
+                </select>
+              </div>
+              <div id="aw-level-wrap">
+                <label class="block text-[11px] font-semibold text-slate-700 mb-1">Action / Tier</label>
+                <select id="aw-badge-val" class="w-full border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs bg-white">
+                  <option value="Earned">✓ Grant Badge</option>
+                  <option value="__REVOKE__">✕ Revoke Badge</option>
+                </select>
+              </div>
+            </div>
+          `}
+
+          <!-- Recipient Selection (Whole Squad Quick-Select + Individual Checkboxes) -->
+          <div class="space-y-2">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <label class="text-[11px] font-bold text-slate-700">Select Recipient(s) — Cadets & CLs Only</label>
+              <div class="flex items-center gap-1 flex-wrap">
+                ${['Sec 1', 'Sec 2', 'Sec 3', 'Sec 4'].map(sq => `
+                  <button type="button" data-pick-sq="${sq}" class="pick-sq-btn text-[10px] font-semibold bg-white hover:bg-indigo-50 border border-slate-300 px-2 py-0.5 rounded transition">+ ${sq}</button>
+                `).join('')}
+                <button type="button" id="pick-clear-btn" class="text-[10px] text-slate-500 hover:underline ml-1">Clear</button>
+              </div>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-1.5 max-h-40 overflow-y-auto bg-white border border-slate-200 rounded-lg p-2">
+              ${trophyProfiles.length === 0 ? `
+                <p class="text-[11px] text-slate-400 p-2">Sync unit roster first to select recipients.</p>
+              ` : trophyProfiles.map(p => `
+                <label class="flex items-center gap-2 text-xs px-2 py-1 rounded hover:bg-slate-50 cursor-pointer">
+                  <input type="checkbox" value="${escapeHtml(p.id)}" data-prof-sq="${escapeHtml(p.level || '')}" class="aw-rec-chk rounded border-slate-300 text-navy-800" />
+                  <span class="truncate">${escapeHtml(p.rank)} ${escapeHtml(p.name)} <span class="text-slate-400">(${escapeHtml(p.level || p.role)})</span></span>
+                </label>
+              `).join('')}
+            </div>
+          </div>
+
+          <button type="submit" class="bg-navy-800 hover:bg-navy-700 text-white text-xs font-bold px-5 py-2 rounded-lg transition">
+            ${state.awardSubTab === 'trophy' ? '🏆 Award Custom Trophy' : '🎖️ Apply Badge Update'}
+          </button>
+        </form>
+      </div>
+    </details>
+  `;
+}
+
+// ==========================================
+// EVENT BINDINGS FOR HOME PAGE
+// ==========================================
+function bindHomeEvents(container, ctx) {
+  const { isInstructor, myProfileId, quietTargetTab, quietCount, trophyProfiles, poll } = ctx;
+
+  // Quiet work shortcut
+  document.getElementById('quiet-work-btn')?.addEventListener('click', () => {
+    navigateTo(quietCount > 0 ? quietTargetTab : 'schedule');
+  });
+
+  // Edit Milestone Countdown (TO/HO/CI)
+  document.getElementById('edit-milestone-btn')?.addEventListener('click', async () => {
+    const title = prompt('Enter next unit milestone (leave blank to auto-show next HQ Activity):', state.unitHome?.milestoneTitle || '');
+    if (title === null) return;
+    if (!title.trim()) {
+      await setDoc(doc(db, 'settings', 'unitHome'), { milestoneTitle: '', milestoneDate: '', updatedAt: serverTimestamp() }, { merge: true });
+      return;
+    }
+    const date = prompt('Enter milestone date (YYYY-MM-DD):', state.unitHome?.milestoneDate || todayISO());
+    if (date === null) return;
+    await setDoc(doc(db, 'settings', 'unitHome'), {
+      milestoneTitle: title.trim(),
+      milestoneDate: date.trim(),
+      updatedAt: serverTimestamp()
+    }, { merge: true });
+  });
+
+  // Sync Roster to Privacy-Safe Profiles (TO/HO/CI)
+  document.getElementById('sync-profiles-btn')?.addEventListener('click', async () => {
+    if (state.allUsers.length === 0) return;
+    const batch = writeBatch(db);
+    state.allUsers.forEach(u => {
+      const pid = profileIdFromEmail(u.email);
+      batch.set(doc(db, 'cadetProfiles', pid), {
+        name: u.name || '',
+        rank: u.rank || '',
+        role: u.role || 'Cadet',
+        level: u.level || 'N/A',
+        birthday: u.birthday || '',
+        updatedAt: serverTimestamp()
+      }, { merge: true });
+    });
+    await batch.commit();
+  });
+
+  // Profile Squad Filter & Search
+  container.querySelectorAll('.hsq-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      state.homeProfileSquadFilter = btn.dataset.hsq;
+      renderHomePage(container);
+    });
+  });
+
+  const searchEl = document.getElementById('home-prof-search');
+  if (searchEl) {
+    searchEl.addEventListener('input', (e) => {
+      state.homeProfileSearch = e.target.value;
+      const pos = e.target.selectionStart;
+      renderHomePage(container);
+      const next = document.getElementById('home-prof-search');
+      next?.focus();
+      next?.setSelectionRange(pos, pos);
+    });
+  }
+
+  // Select Profile
+  container.querySelectorAll('.select-prof-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      state.homeSelectedProfileId = btn.dataset.selectProf;
+      renderHomePage(container);
+    });
+  });
+
+  // Tap-to-View Badge Criteria Modal
+  container.querySelectorAll('.badge-info-btn').forEach(btn => {
+    btn.addEventListener('click', () => openBadgeInfoModal(btn.dataset.badgeInfo));
+  });
+
+  // Remove Custom Trophy (TO/HO/CI)
+  container.querySelectorAll('.rm-trophy-btn').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      if (!confirm('Remove this trophy from the cadet\'s profile?')) return;
+      const prof = state.allProfiles.find(x => x.id === btn.dataset.rmTrophyProf);
+      if (!prof) return;
+      const updated = (prof.trophies || []).filter(t => t.id !== btn.dataset.rmTrophyId);
+      await updateDoc(doc(db, 'cadetProfiles', prof.id), {
+        trophies: updated,
+        updatedAt: serverTimestamp()
+      });
+    });
+  });
+
+  // Instructor Award Panel Events
+  if (isInstructor) {
+    container.querySelectorAll('.award-sub-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        state.awardSubTab = btn.dataset.asub;
+        renderHomePage(container);
+      });
+    });
+
+    container.querySelectorAll('.trophy-preset-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const titleEl = document.getElementById('aw-title');
+        const iconEl = document.getElementById('aw-icon');
+        if (titleEl) titleEl.value = btn.dataset.presetTitle;
+        if (iconEl) iconEl.value = btn.dataset.presetIcon;
+      });
+    });
+
+    // Dynamic progressive tier dropdown when selecting a Uniform Badge
+    const badgeSel = document.getElementById('aw-badge-id');
+    const valSel = document.getElementById('aw-badge-val');
+    function syncBadgeTierOptions() {
+      if (!badgeSel || !valSel) return;
+      const b = BADGE_CATALOG.find(x => x.id === badgeSel.value);
+      if (b?.progressive) {
+        valSel.innerHTML = b.progressive.map(lvl => `<option value="${escapeHtml(lvl)}">✓ Grant: ${escapeHtml(lvl)}</option>`).join('') +
+          `<option value="__REVOKE__">✕ Revoke Badge</option>`;
+      } else {
+        valSel.innerHTML = `<option value="Earned">✓ Grant Badge</option><option value="__REVOKE__">✕ Revoke Badge</option>`;
+      }
+    }
+    if (badgeSel) {
+      syncBadgeTierOptions();
+      badgeSel.addEventListener('change', syncBadgeTierOptions);
+    }
+
+    // Whole-squad quick select
+    container.querySelectorAll('.pick-sq-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const sq = btn.dataset.pickSq;
+        container.querySelectorAll('.aw-rec-chk').forEach(chk => {
+          if (chk.dataset.profSq === sq) chk.checked = true;
+        });
+      });
+    });
+    document.getElementById('pick-clear-btn')?.addEventListener('click', () => {
+      container.querySelectorAll('.aw-rec-chk').forEach(chk => { chk.checked = false; });
+    });
+
+    // Submit Award (Bulk Batch Write)
+    document.getElementById('instructor-award-form')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const recipientIds = Array.from(container.querySelectorAll('.aw-rec-chk:checked')).map(c => c.value);
+      if (recipientIds.length === 0) {
+        alert('Select at least one Cadet or Cadet Leader.');
+        return;
+      }
+
+      const actor = `${state.currentUserProfile.rank} ${state.currentUserProfile.name}`;
+      const batch = writeBatch(db);
+
+      if (state.awardSubTab === 'trophy') {
+        const title = document.getElementById('aw-title').value.trim();
+        const icon = document.getElementById('aw-icon').value.trim() || '🏆';
+        const citation = document.getElementById('aw-citation').value.trim();
+        const dateLabel = new Date().toLocaleDateString('en-SG', { day: 'numeric', month: 'short', year: 'numeric' });
+        const nowMs = Date.now();
+
+        recipientIds.forEach((pid, idx) => {
+          const trophyObj = {
+            id: `tr_${nowMs}_${idx}`,
+            title,
+            icon,
+            citation,
+            awardedBy: actor,
+            dateLabel,
+            awardedAtMs: nowMs
+          };
+          batch.update(doc(db, 'cadetProfiles', pid), {
+            trophies: arrayUnion(trophyObj),
+            updatedAt: serverTimestamp()
+          });
+        });
+        await batch.commit();
+        e.target.reset();
+        document.getElementById('aw-icon').value = '🏆';
+        state.homeSelectedProfileId = recipientIds[0];
+      } else {
+        const badgeId = document.getElementById('aw-badge-id').value;
+        const badgeVal = document.getElementById('aw-badge-val').value;
+        recipientIds.forEach(pid => {
+          const prof = trophyProfiles.find(x => x.id === pid);
+          const nextBadges = { ...(prof?.badges || {}) };
+          if (badgeVal === '__REVOKE__') delete nextBadges[badgeId];
+          else nextBadges[badgeId] = badgeVal;
+          batch.update(doc(db, 'cadetProfiles', pid), {
+            badges: nextBadges,
+            updatedAt: serverTimestamp()
+          });
+        });
+        await batch.commit();
+        state.homeSelectedProfileId = recipientIds[0];
+      }
+    });
+  }
+
+  // Unit Shoutouts
+  document.getElementById('shoutout-form')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const input = document.getElementById('shoutout-input');
+    const message = input.value.trim();
+    if (!message) return;
+    await addDoc(collection(db, 'shoutouts'), {
+      message,
+      authorName: `${state.currentUserProfile.rank} ${state.currentUserProfile.name}`,
+      authorRole: state.activeRoleView,
+      createdAt: serverTimestamp()
+    });
+    input.value = '';
+  });
+
+  container.querySelectorAll('.del-shout-btn').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      if (confirm('Remove this shoutout?')) {
+        await deleteDoc(doc(db, 'shoutouts', btn.dataset.delShout));
+      }
+    });
+  });
+
+  // Unit Pulse Poll Voting
+  container.querySelectorAll('.poll-vote-btn').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      if (!poll?.id) return;
+      const voteId = `${poll.id}_${myProfileId}`;
+      await setDoc(doc(db, 'pollVotes', voteId), {
+        pollId: poll.id,
+        voterId: myProfileId,
+        optionIndex: Number(btn.dataset.voteIdx),
+        updatedAt: serverTimestamp()
+      });
+    });
+  });
+
+  // Create / Close Poll (TO/HO/CI)
+  document.getElementById('poll-create-form')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const question = document.getElementById('poll-q').value.trim();
+    const options = document.getElementById('poll-opts').value
+      .split(',')
+      .map(o => o.trim())
+      .filter(Boolean)
+      .slice(0, 6);
+    if (options.length < 2) {
+      alert('Enter at least 2 options separated by commas.');
+      return;
+    }
+    await setDoc(doc(db, 'settings', 'unitHome'), {
+      poll: {
+        id: `poll_${Date.now()}`,
+        question,
+        options,
+        createdBy: `${state.currentUserProfile.rank} ${state.currentUserProfile.name}`
+      },
+      updatedAt: serverTimestamp()
+    }, { merge: true });
+    e.target.reset();
+  });
+
+  document.getElementById('poll-clear-btn')?.addEventListener('click', async () => {
+    if (confirm('Close the current unit poll?')) {
+      await setDoc(doc(db, 'settings', 'unitHome'), {
+        poll: null,
+        updatedAt: serverTimestamp()
+      }, { merge: true });
+    }
+  });
+}

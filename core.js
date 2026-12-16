@@ -34,6 +34,16 @@ export const state = {
   allBudgetItems: [],
   budgetSettings: { annualAllocation: 5000, academicYear: String(new Date().getFullYear()) },
 
+  // Home, Trophy Case, Shoutouts & Poll
+  allProfiles: [],
+  allShoutouts: [],
+  unitHome: { milestoneTitle: '', milestoneDate: '', poll: null },
+  allPollVotes: [],
+  homeSelectedProfileId: null,
+  homeProfileSquadFilter: 'All',
+  homeProfileSearch: '',
+  awardSubTab: 'trophy', // 'trophy' | 'badge'
+
   // UI Filters & Sub-views
   skillFilter: 'All',
   skillSearch: '',
@@ -54,8 +64,9 @@ export const state = {
   budgetCatFilter: 'All'
 };
 
-// Navigation Tabs
+// Navigation Tabs (Home is the welcoming default landing page for everyone)
 const COMMAND_TABS = [
+  { id: 'home', label: '🏠 Home' },
   { id: 'overview', label: 'Overview' },
   { id: 'vetting', label: 'Vetting & Approvals' },
   { id: 'schedule', label: 'Schedule & HQ' },
@@ -68,6 +79,7 @@ export const ROLE_TABS = {
   TO: [...COMMAND_TABS],
   HO: [...COMMAND_TABS],
   CI: [
+    { id: 'home', label: '🏠 Home' },
     { id: 'vetting', label: 'Vetting Queue' },
     { id: 'schedule', label: 'Schedule & HQ' },
     { id: 'tasks', label: 'My Tasks' },
@@ -75,12 +87,14 @@ export const ROLE_TABS = {
     { id: 'hardskills', label: 'Hard Skills' }
   ],
   CL: [
+    { id: 'home', label: '🏠 Home' },
     { id: 'submissions', label: 'Submissions' },
     { id: 'schedule', label: 'Schedule & HQ' },
     { id: 'tasks', label: 'My Tasks' },
     { id: 'hardskills', label: 'Hard Skills' }
   ],
   Cadet: [
+    { id: 'home', label: '🏠 Home' },
     { id: 'hardskills', label: 'Hard Skills' },
     { id: 'schedule', label: 'Schedule & HQ' },
     { id: 'tasks', label: 'My Tasks' },
@@ -561,3 +575,246 @@ export function closePreviewModal() {
 
 document.getElementById('modal-close-btn').addEventListener('click', closePreviewModal);
 modal.addEventListener('click', (e) => { if (e.target === modal) closePreviewModal(); });
+
+
+// ==========================================
+// PRIVACY-SAFE PROFILE ID & BADGE REPOSITORY
+// ==========================================
+// Deterministic non-reversible ID from email so unit-wide profiles never expose student emails
+export function profileIdFromEmail(email = '') {
+  const s = String(email || '').trim().toLowerCase();
+  let h1 = 0x811c9dc5;
+  let h2 = 0x01000193;
+  for (let i = 0; i < s.length; i++) {
+    const ch = s.charCodeAt(i);
+    h1 ^= ch;
+    h1 = Math.imul(h1, 0x01000193);
+    h2 ^= ch;
+    h2 = Math.imul(h2, 0x85ebca6b);
+  }
+  return `p_${(h1 >>> 0).toString(16).padStart(8, '0')}${(h2 >>> 0).toString(16).padStart(8, '0')}`;
+}
+
+export const BADGE_CATALOG = [
+  // TIER 1: PINNACLE & PRESTIGE
+  {
+    id: 'spf_npcc',
+    name: 'SPF-NPCC Badge',
+    icon: '🌟',
+    tier: 1,
+    group: 'Pinnacle',
+    typicalLevel: 'Sec 4',
+    criteria: [
+      'Highest national award for NPCC cadets demonstrating exemplary leadership and character.',
+      'Nominated by unit TOs/HOs and assessed by NPCC HQ.',
+      'Strong attendance, proficiency badge record, and service to unit & community.'
+    ]
+  },
+  {
+    id: 'buc',
+    name: 'Best Unit Cadet',
+    icon: '🏅',
+    tier: 1,
+    group: 'Pinnacle',
+    typicalLevel: 'Sec 4',
+    criteria: [
+      'Awarded to top-performing Sec 4 Cadet Leaders in St. Patrick\'s School NPCC.',
+      'Consistently high standards in drills, campcraft, leadership, and unit contribution.'
+    ]
+  },
+  {
+    id: 'drill_1st',
+    name: '1st Class Drill',
+    icon: '🎖️',
+    tier: 1,
+    group: 'Pinnacle',
+    typicalLevel: 'Sec 3–4',
+    criteria: [
+      'Pass the NPCC HQ 1st Class Drill assessment with high precision and command bearing.',
+      'Demonstrate mastery of foot drills, rifle/cane drills (where applicable), and squad command.'
+    ]
+  },
+  {
+    id: 'marksman',
+    name: 'Marksman',
+    icon: '🎯',
+    tier: 1,
+    group: 'Pinnacle',
+    typicalLevel: 'Sec 2–4',
+    criteria: [
+      'Achieve the qualifying Marksman score during the official NPCC .22 Revolver / Air Pistol shoot at HTA.',
+      'Observe strict range safety and weapon handling discipline.'
+    ]
+  },
+
+  // TIER 2: STANDARD PROFICIENCIES — POLICING & COMMUNITY
+  {
+    id: 'crime_prev',
+    name: 'Crime Prevention',
+    icon: '🛡️',
+    tier: 2,
+    group: 'Policing & Community',
+    typicalLevel: 'Sec 1–2',
+    criteria: [
+      'Complete the Crime Prevention course and quiz.',
+      'Apply crime prevention awareness in unit or school outreach.'
+    ]
+  },
+  {
+    id: 'sgsecure',
+    name: 'SGSecure',
+    icon: '🇸🇬',
+    tier: 2,
+    group: 'Policing & Community',
+    typicalLevel: 'Sec 1–2',
+    criteria: [
+      'Complete the SGSecure module (Run, Hide, Tell & Press, Tie, Tell).',
+      'Demonstrate readiness to respond during emergencies.'
+    ]
+  },
+  {
+    id: 'pya',
+    name: 'Police Youth Ambassador',
+    icon: '🤝',
+    tier: 2,
+    group: 'Policing & Community',
+    typicalLevel: 'Sec 2–3',
+    criteria: [
+      'Participate in community policing or crime-prevention outreach with NPC officers.',
+      'Complete PYA reflection and project deliverables.'
+    ]
+  },
+  {
+    id: 'cybercrime',
+    name: 'Cybercrime Prevention',
+    icon: '💻',
+    tier: 2,
+    group: 'Policing & Community',
+    typicalLevel: 'Sec 2',
+    criteria: [
+      'Complete the anti-scam and cybercrime prevention module.',
+      'Share cyber-safety tips with peers or family.'
+    ]
+  },
+  {
+    id: 'sana',
+    name: 'Anti-Drug (SANA)',
+    icon: '🚫',
+    tier: 2,
+    group: 'Policing & Community',
+    typicalLevel: 'Sec 2',
+    criteria: [
+      'Complete the SANA anti-drug abuse awareness course and assessment.'
+    ]
+  },
+
+  // TIER 2: OUTDOOR & HARD SKILLS
+  {
+    id: 'campcraft',
+    name: 'Campcraft',
+    icon: '⛺',
+    tier: 2,
+    group: 'Outdoor & Skills',
+    typicalLevel: 'Sec 1–2',
+    criteria: [
+      'Demonstrate required knots, lashings, and tent-pitching skills.',
+      'Pass unit campcraft practical assessment.'
+    ]
+  },
+  {
+    id: 'shooting',
+    name: 'Revolver / Shooting',
+    icon: '🔫',
+    tier: 2,
+    group: 'Outdoor & Skills',
+    typicalLevel: 'Sec 2–3',
+    criteria: [
+      'Complete weapon safety briefing and live-firing classification shoot at HTA.'
+    ]
+  },
+  {
+    id: 'first_aid',
+    name: 'First Aid',
+    icon: '🩹',
+    tier: 2,
+    group: 'Outdoor & Skills',
+    typicalLevel: 'Sec 2–3',
+    criteria: [
+      'Pass basic first aid practical and theory test (bandaging, CPR/AED awareness).'
+    ]
+  },
+  {
+    id: 'road_safety',
+    name: 'Road Safety',
+    icon: '🚦',
+    tier: 2,
+    group: 'Outdoor & Skills',
+    typicalLevel: 'Sec 1–2',
+    criteria: [
+      'Complete the Road Safety Park / Traffic Police road safety module.'
+    ]
+  },
+  {
+    id: 'civil_defence',
+    name: 'Civil Defence',
+    icon: '🚒',
+    tier: 2,
+    group: 'Outdoor & Skills',
+    typicalLevel: 'Sec 2',
+    criteria: [
+      'Complete SCDF Civil Defence emergency preparedness training.'
+    ]
+  },
+
+  // TIER 2: PROGRESSIVE LEVEL-UP BADGES (ONE SLOT UPGRADES IN PLACE)
+  {
+    id: 'total_defence',
+    name: 'Total Defence',
+    icon: '🦁',
+    tier: 2,
+    group: 'National Education & Drill',
+    progressive: ['Bronze', 'Silver', 'Gold'],
+    typicalLevel: 'Sec 1 → Sec 3',
+    criteria: [
+      'Bronze (Sec 1): Complete introductory Total Defence module.',
+      'Silver (Sec 2): Participate in NE / community resilience activity.',
+      'Gold (Sec 3): Lead or organize a Total Defence advocacy initiative.'
+    ]
+  },
+  {
+    id: 'drill_class',
+    name: 'Drill Proficiency',
+    icon: '🥾',
+    tier: 2,
+    group: 'National Education & Drill',
+    progressive: ['3rd Class', '2nd Class'],
+    typicalLevel: 'Sec 1 → Sec 3',
+    criteria: [
+      '3rd Class: Pass Sec 1/2 basic foot drill standards.',
+      '2nd Class: Pass intermediate foot drills & squad command standards.',
+      'Note: 1st Class Drill is showcased in Tier 1 Pinnacle Honours.'
+    ]
+  },
+  {
+    id: 'atc_stc',
+    name: 'Adventure / Survival Camp',
+    icon: '🧭',
+    tier: 2,
+    group: 'National Education & Drill',
+    progressive: ['ATC', 'STC'],
+    typicalLevel: 'Sec 2 → Sec 3',
+    criteria: [
+      'ATC (Sec 2): Complete the Adventure Training Camp at Pulau Ubin.',
+      'STC (Sec 3): Complete the Survival Training Camp and leadership challenges.'
+    ]
+  }
+];
+
+export const TROPHY_PRESETS = [
+  { title: 'Best in PT', icon: '💪' },
+  { title: 'Campcraft Ace', icon: '🪢' },
+  { title: 'Sharpest Turnout', icon: '✨' },
+  { title: 'Loudest Drills', icon: '📣' },
+  { title: 'Most Improved', icon: '📈' },
+  { title: 'Team Spirit', icon: '🤝' }
+];

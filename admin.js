@@ -1,5 +1,5 @@
 import { doc, setDoc, updateDoc, deleteDoc, writeBatch, serverTimestamp } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
-import { db, state, escapeHtml, parseBirthdayToMMDD, formatBirthdayMMDD } from "./core.js";
+import { db, state, escapeHtml, parseBirthdayToMMDD, formatBirthdayMMDD, profileIdFromEmail } from "./core.js";
 
 const MONTHS = [
   { val: '01', label: 'Jan' }, { val: '02', label: 'Feb' }, { val: '03', label: 'Mar' },
@@ -415,6 +415,10 @@ export function renderAdminPanel(container) {
         rank: newRank,
         updatedAt: serverTimestamp()
       });
+      await setDoc(doc(db, 'cadetProfiles', profileIdFromEmail(email)), {
+        rank: newRank,
+        updatedAt: serverTimestamp()
+      }, { merge: true });
       showToast(`Updated rank for ${email} to ${newRank}.`, container);
     });
   });
@@ -428,6 +432,10 @@ export function renderAdminPanel(container) {
         level: newSquad,
         updatedAt: serverTimestamp()
       });
+      await setDoc(doc(db, 'cadetProfiles', profileIdFromEmail(email)), {
+        level: newSquad,
+        updatedAt: serverTimestamp()
+      }, { merge: true });
       showToast(`Moved ${email} to ${newSquad}.`, container);
     });
   });
@@ -459,6 +467,7 @@ export function renderAdminPanel(container) {
       if (newSquad) payload.level = newSquad;
       if (newRole) payload.role = newRole;
       batch.update(doc(db, 'users', email), payload);
+      batch.set(doc(db, 'cadetProfiles', profileIdFromEmail(email)), payload, { merge: true });
     });
     await batch.commit();
     selectedEmails.clear();
@@ -475,7 +484,10 @@ export function renderAdminPanel(container) {
     if (!confirm(`Permanently remove ${targets.length} member(s) from the portal?`)) return;
 
     const batch = writeBatch(db);
-    targets.forEach(email => batch.delete(doc(db, 'users', email)));
+    targets.forEach(email => {
+      batch.delete(doc(db, 'users', email));
+      batch.delete(doc(db, 'cadetProfiles', profileIdFromEmail(email)));
+    });
     await batch.commit();
     selectedEmails.clear();
     showToast(`Removed ${targets.length} member(s) from the roster.`, container);
@@ -508,20 +520,29 @@ export function renderAdminPanel(container) {
 
     const batch = writeBatch(db);
     state.allUsers.forEach(u => {
+      const pid = profileIdFromEmail(u.email);
       if (u.level === 'Sec 4') {
         if (sec4Action === 'remove' && u.email !== state.currentUserProfile.email) {
           batch.delete(doc(db, 'users', u.email));
+          batch.delete(doc(db, 'cadetProfiles', pid));
         } else {
-          batch.update(doc(db, 'users', u.email), { level: 'Graduated', updatedAt: serverTimestamp() });
+          const p = { level: 'Graduated', updatedAt: serverTimestamp() };
+          batch.update(doc(db, 'users', u.email), p);
+          batch.set(doc(db, 'cadetProfiles', pid), p, { merge: true });
         }
       } else if (u.level === 'Sec 3') {
-        batch.update(doc(db, 'users', u.email), { level: 'Sec 4', updatedAt: serverTimestamp() });
+        const p = { level: 'Sec 4', updatedAt: serverTimestamp() };
+        batch.update(doc(db, 'users', u.email), p);
+        batch.set(doc(db, 'cadetProfiles', pid), p, { merge: true });
       } else if (u.level === 'Sec 2') {
-        const updatePayload = { level: 'Sec 3', updatedAt: serverTimestamp() };
-        if (upgradeCL && u.role === 'Cadet') updatePayload.role = 'CL';
-        batch.update(doc(db, 'users', u.email), updatePayload);
+        const p = { level: 'Sec 3', updatedAt: serverTimestamp() };
+        if (upgradeCL && u.role === 'Cadet') p.role = 'CL';
+        batch.update(doc(db, 'users', u.email), p);
+        batch.set(doc(db, 'cadetProfiles', pid), p, { merge: true });
       } else if (u.level === 'Sec 1') {
-        batch.update(doc(db, 'users', u.email), { level: 'Sec 2', updatedAt: serverTimestamp() });
+        const p = { level: 'Sec 2', updatedAt: serverTimestamp() };
+        batch.update(doc(db, 'users', u.email), p);
+        batch.set(doc(db, 'cadetProfiles', pid), p, { merge: true });
       }
     });
 
@@ -550,13 +571,25 @@ export function renderAdminPanel(container) {
     const bMonth = document.getElementById('f-bday-month').value;
     const birthday = (bDay && bMonth) ? `${bMonth}-${bDay}` : '';
 
+    const nameVal = document.getElementById('f-name').value.trim();
+    const rankVal = document.getElementById('f-rank').value.trim();
+    const roleVal = document.getElementById('f-role').value;
+    const levelVal = document.getElementById('f-level').value;
     await setDoc(doc(db, 'users', email), {
-      name: document.getElementById('f-name').value.trim(),
-      rank: document.getElementById('f-rank').value.trim(),
-      role: document.getElementById('f-role').value,
-      level: document.getElementById('f-level').value,
+      name: nameVal,
+      rank: rankVal,
+      role: roleVal,
+      level: levelVal,
       birthday,
       isAdmin: document.getElementById('f-admin').checked,
+      updatedAt: serverTimestamp()
+    }, { merge: true });
+    await setDoc(doc(db, 'cadetProfiles', profileIdFromEmail(email)), {
+      name: nameVal,
+      rank: rankVal,
+      role: roleVal,
+      level: levelVal,
+      birthday,
       updatedAt: serverTimestamp()
     }, { merge: true });
     clearForm();
@@ -593,6 +626,7 @@ export function renderAdminPanel(container) {
       if (confirm(`Remove ${target} from the portal?`)) {
         selectedEmails.delete(target);
         await deleteDoc(doc(db, 'users', target));
+        await deleteDoc(doc(db, 'cadetProfiles', profileIdFromEmail(target)));
         showToast(`Removed ${target}.`, container);
       }
     });
@@ -627,6 +661,9 @@ export function renderAdminPanel(container) {
       if (birthday) payload.birthday = birthday;
 
       await setDoc(doc(db, 'users', email), payload, { merge: true });
+      const pubPayload = { name, rank, role, level, updatedAt: serverTimestamp() };
+      if (birthday) pubPayload.birthday = birthday;
+      await setDoc(doc(db, 'cadetProfiles', profileIdFromEmail(email)), pubPayload, { merge: true });
       count++;
     }
 

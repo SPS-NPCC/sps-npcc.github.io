@@ -2,6 +2,7 @@ import { signInWithPopup, signOut, onAuthStateChanged } from "https://www.gstati
 import { doc, getDoc, setDoc, collection, getDocs, onSnapshot, query, orderBy, serverTimestamp } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
 
 import { auth, db, provider, state, ROLE_TABS, escapeHtml, formatSGD, getMillis, todayISO, getPendingActionItemsForRole, getUpcomingBirthdays, isTaskAssignedToUser } from "./core.js";
+import { renderHomePage } from "./home.js";
 import { renderSubmissionsHub, renderVettingHub } from "./vetting.js";
 import { renderScheduleAndHq } from "./schedule.js";
 import { renderOpsHub, renderTaskManager } from "./ops.js";
@@ -146,6 +147,37 @@ function startRealtimeListeners() {
   const isAdmin = state.currentUserProfile?.isAdmin;
   const isCommand = isAdmin || ['TO', 'HO'].includes(role);
 
+  // Home, Trophy Case, Shoutouts & Poll listeners (all whitelisted members)
+  unsubscribes.push(
+    onSnapshot(collection(db, 'cadetProfiles'), (snap) => {
+      state.allProfiles = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+      if (state.activeTab === 'home') renderContent();
+    }, onErr('cadetProfiles'))
+  );
+
+  unsubscribes.push(
+    onSnapshot(query(collection(db, 'shoutouts'), orderBy('createdAt', 'desc')), (snap) => {
+      state.allShoutouts = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+      if (state.activeTab === 'home') renderContent();
+    }, onErr('shoutouts'))
+  );
+
+  unsubscribes.push(
+    onSnapshot(doc(db, 'settings', 'unitHome'), (snap) => {
+      if (snap.exists()) {
+        state.unitHome = { ...state.unitHome, ...snap.data() };
+        if (state.activeTab === 'home') renderContent();
+      }
+    }, onErr('unitHome'))
+  );
+
+  unsubscribes.push(
+    onSnapshot(collection(db, 'pollVotes'), (snap) => {
+      state.allPollVotes = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+      if (state.activeTab === 'home') renderContent();
+    }, onErr('pollVotes'))
+  );
+
   unsubscribes.push(
     onSnapshot(query(collection(db, 'resources'), orderBy('createdAt', 'desc')), (snap) => {
       state.allResources = snap.docs.map(d => ({ id: d.id, ...d.data() }));
@@ -187,7 +219,7 @@ function startRealtimeListeners() {
         .map(d => ({ id: d.id, ...d.data() }))
         .sort((a, b) => getMillis(b.createdAt) - getMillis(a.createdAt));
       renderNavTabs();
-      if (['tasks', 'ops', 'overview'].includes(state.activeTab)) renderContent();
+      if (['home', 'tasks', 'ops', 'overview'].includes(state.activeTab)) renderContent();
     }, onErr('tasks'))
   );
 
@@ -196,7 +228,7 @@ function startRealtimeListeners() {
       state.allHqActivities = snap.docs
         .map(d => ({ id: d.id, ...d.data() }))
         .sort((a, b) => (a.date || '').localeCompare(b.date || ''));
-      if (['schedule', 'overview'].includes(state.activeTab)) renderContent();
+      if (['home', 'schedule', 'overview'].includes(state.activeTab)) renderContent();
     }, onErr('hqActivities'))
   );
 
@@ -239,7 +271,7 @@ function startRealtimeListeners() {
     unsubscribes.push(
       onSnapshot(collection(db, 'users'), (snap) => {
         state.allUsers = snap.docs.map(d => ({ email: d.id, ...d.data() }));
-        if (['admin', 'ops', 'overview', 'schedule'].includes(state.activeTab)) renderContent();
+        if (['home', 'admin', 'ops', 'overview', 'schedule'].includes(state.activeTab)) renderContent();
       }, onErr('users'))
     );
   }
@@ -300,6 +332,7 @@ export function renderNavAndContent() {
 export function renderContent() {
   const main = document.getElementById('main-content');
   switch (state.activeTab) {
+    case 'home': return renderHomePage(main);
     case 'overview': return renderCommandOverview(main);
     case 'vetting': return renderVettingHub(main);
     case 'submissions': return renderSubmissionsHub(main);
