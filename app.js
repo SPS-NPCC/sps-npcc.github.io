@@ -1,7 +1,7 @@
 import { signInWithPopup, signOut, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-auth.js";
 import { doc, getDoc, setDoc, collection, getDocs, onSnapshot, query, orderBy, serverTimestamp } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
 
-import { auth, db, provider, state, ROLE_TABS, escapeHtml, formatSGD, getMillis, todayISO, getPendingActionItemsForRole } from "./core.js";
+import { auth, db, provider, state, ROLE_TABS, escapeHtml, formatSGD, getMillis, todayISO, getPendingActionItemsForRole, getUpcomingBirthdays } from "./core.js";
 import { renderSubmissionsHub, renderVettingHub } from "./vetting.js";
 import { renderScheduleAndHq } from "./schedule.js";
 import { renderOpsHub, renderTaskManager } from "./ops.js";
@@ -26,7 +26,7 @@ function clearListeners() {
   unsubscribes = [];
 }
 
-// Cross-module navigation handler (e.g. clicking a vetting task jumps straight to the right tab)
+// Cross-module navigation handler
 window.addEventListener('portal-navigate', (e) => {
   const { tab, subTab, filterValue, opsSubTab } = e.detail || {};
   if (!tab) return;
@@ -239,7 +239,7 @@ function startRealtimeListeners() {
     unsubscribes.push(
       onSnapshot(collection(db, 'users'), (snap) => {
         state.allUsers = snap.docs.map(d => ({ email: d.id, ...d.data() }));
-        if (['admin', 'ops', 'overview'].includes(state.activeTab)) renderContent();
+        if (['admin', 'ops', 'overview', 'schedule'].includes(state.activeTab)) renderContent();
       }, onErr('users'))
     );
   }
@@ -328,11 +328,13 @@ function renderCommandOverview(container) {
   const today = todayISO();
   const upcomingHq = state.allHqActivities.filter(a => (a.date || '') >= today).slice(0, 3);
   const recentReflections = state.allReflections.slice(0, 3);
+  const upcomingBirthdays = getUpcomingBirthdays(state.allUsers, 60);
   const totalSpent = state.allBudgetItems.reduce((sum, i) => sum + Number(i.amount || 0), 0);
   const remainingBudget = Number(state.budgetSettings.annualAllocation || 0) - totalSpent;
 
   container.innerHTML = `
     <div class="space-y-6">
+      <!-- KPI Row -->
       <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
         <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-5">
           <p class="text-xs font-semibold text-slate-500 uppercase">Your Action Items</p>
@@ -356,6 +358,41 @@ function renderCommandOverview(container) {
         </div>
       </div>
 
+      <!-- Upcoming Birthdays (Next 60 Days) -->
+      <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-6">
+        <div class="flex items-center justify-between mb-3">
+          <div>
+            <h2 class="text-base font-bold text-navy-900">🎂 Upcoming Birthdays (Next 60 Days)</h2>
+            <p class="text-xs text-slate-500">Bi-monthly morale & birthday celebrations tracker (Day & Month only).</p>
+          </div>
+          ${state.currentUserProfile?.isAdmin ? `<button data-jump="admin" class="jump-btn text-xs text-navy-700 font-semibold hover:underline">Manage Roster →</button>` : ''}
+        </div>
+
+        ${upcomingBirthdays.length === 0 ? `
+          <p class="text-xs text-slate-400 py-3 text-center">No upcoming birthdays logged in the next 60 days.</p>
+        ` : `
+          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+            ${upcomingBirthdays.map(b => `
+              <div class="rounded-xl p-3 border flex items-center justify-between gap-2 ${
+                b.isToday ? 'bg-amber-50 border-amber-300 ring-1 ring-amber-200' : 'bg-slate-50 border-slate-100'
+              }">
+                <div class="min-w-0">
+                  <div class="text-xs font-bold text-navy-900 truncate">${escapeHtml(b.rank)} ${escapeHtml(b.name)}</div>
+                  <div class="text-[11px] text-slate-500">${escapeHtml(b.level && b.level !== 'N/A' ? b.level : b.role)}</div>
+                </div>
+                <div class="text-right shrink-0">
+                  <div class="text-xs font-extrabold ${b.isToday ? 'text-amber-700' : 'text-navy-800'}">${escapeHtml(b.birthdayLabel)}</div>
+                  <div class="text-[10px] font-semibold ${b.isToday ? 'text-amber-700' : 'text-slate-400'}">
+                    ${b.isToday ? '🎉 Today!' : b.daysUntil === 1 ? 'Tomorrow' : `In ${b.daysUntil}d`}
+                  </div>
+                </div>
+              </div>
+            `).join('')}
+          </div>
+        `}
+      </div>
+
+      <!-- Bottom Row: HQ Activities & Reflections -->
       <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
         <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-6">
           <div class="flex items-center justify-between mb-4">

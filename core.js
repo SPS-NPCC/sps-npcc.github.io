@@ -146,6 +146,113 @@ export function renderCountdownBadge(dateStr, status) {
   return `<span class="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800">Upcoming • ${diff}d left</span>`;
 }
 
+// ==========================================
+// BIRTHDAY HELPERS (MONTH & DAY ONLY — NO YEAR STORED)
+// ==========================================
+const MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const MONTH_LOOKUP = {
+  jan: 1, january: 1,
+  feb: 2, february: 2,
+  mar: 3, march: 3,
+  apr: 4, april: 4,
+  may: 5,
+  jun: 6, june: 6,
+  jul: 7, july: 7,
+  aug: 8, august: 8,
+  sep: 9, sept: 9, september: 9,
+  oct: 10, october: 10,
+  nov: 11, november: 11,
+  dec: 12, december: 12
+};
+
+// Accepts "26 Jun", "26-Jun", "Jun 26", "26/06", "26/06/2010", "2010-06-26", "06-26" -> returns "MM-DD" (year stripped)
+export function parseBirthdayToMMDD(raw = '') {
+  const s = String(raw || '').trim();
+  if (!s) return '';
+
+  const pad = (n) => String(n).padStart(2, '0');
+  const valid = (m, d) => m >= 1 && m <= 12 && d >= 1 && d <= 31;
+
+  // 1. Already MM-DD (e.g. "06-26")
+  let match = s.match(/^(\d{2})-(\d{2})$/);
+  if (match) {
+    const m = Number(match[1]), d = Number(match[2]);
+    if (valid(m, d)) return `${pad(m)}-${pad(d)}`;
+  }
+
+  // 2. ISO YYYY-MM-DD (e.g. "2010-06-26") -> strip year
+  match = s.match(/^\d{4}-(\d{1,2})-(\d{1,2})$/);
+  if (match) {
+    const m = Number(match[1]), d = Number(match[2]);
+    if (valid(m, d)) return `${pad(m)}-${pad(d)}`;
+  }
+
+  // 3. "26 Jun" or "26-Jun" or "26 Jun 2010"
+  match = s.match(/^(\d{1,2})[\s\-\/]+([a-zA-Z]+)(?:[\s\-\/]+\d{2,4})?$/);
+  if (match) {
+    const d = Number(match[1]);
+    const m = MONTH_LOOKUP[match[2].toLowerCase()];
+    if (m && valid(m, d)) return `${pad(m)}-${pad(d)}`;
+  }
+
+  // 4. "Jun 26" or "June 26, 2010"
+  match = s.match(/^([a-zA-Z]+)[\s\-]+(\d{1,2})(?:[,\s]+\d{2,4})?$/);
+  if (match) {
+    const m = MONTH_LOOKUP[match[1].toLowerCase()];
+    const d = Number(match[2]);
+    if (m && valid(m, d)) return `${pad(m)}-${pad(d)}`;
+  }
+
+  // 5. SG DD/MM or DD/MM/YYYY (e.g. "26/06" or "26/06/2010")
+  match = s.match(/^(\d{1,2})\/(\d{1,2})(?:\/\d{2,4})?$/);
+  if (match) {
+    const d = Number(match[1]), m = Number(match[2]);
+    if (valid(m, d)) return `${pad(m)}-${pad(d)}`;
+  }
+
+  return '';
+}
+
+// Formats "06-26" -> "26 Jun"
+export function formatBirthdayMMDD(mmdd = '') {
+  const m = String(mmdd || '').match(/^(\d{2})-(\d{2})$/);
+  if (!m) return '';
+  const monthIdx = Number(m[1]) - 1;
+  const day = Number(m[2]);
+  if (monthIdx < 0 || monthIdx > 11 || day < 1 || day > 31) return '';
+  return `${day} ${MONTH_NAMES[monthIdx]}`;
+}
+
+// Returns members whose birthday falls within the next `windowDays` days (handles Dec -> Jan wrap)
+export function getUpcomingBirthdays(users = [], windowDays = 60) {
+  const now = new Date();
+  const todayUTC = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
+  const results = [];
+
+  users.forEach(u => {
+    const match = String(u.birthday || '').match(/^(\d{2})-(\d{2})$/);
+    if (!match) return;
+    const month = Number(match[1]) - 1;
+    const day = Number(match[2]);
+
+    let nextUTC = Date.UTC(now.getFullYear(), month, day);
+    if (nextUTC < todayUTC) {
+      nextUTC = Date.UTC(now.getFullYear() + 1, month, day);
+    }
+    const diffDays = Math.round((nextUTC - todayUTC) / 86400000);
+    if (diffDays <= windowDays) {
+      results.push({
+        ...u,
+        daysUntil: diffDays,
+        isToday: diffDays === 0,
+        birthdayLabel: formatBirthdayMMDD(u.birthday)
+      });
+    }
+  });
+
+  return results.sort((a, b) => a.daysUntil - b.daysUntil || (a.name || '').localeCompare(b.name || ''));
+}
+
 export function isGoogleDriveUrl(rawUrl = '') {
   try {
     const parsed = new URL(rawUrl.trim());
