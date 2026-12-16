@@ -1,5 +1,247 @@
-import { doc, addDoc, updateDoc, deleteDoc, collection, serverTimestamp } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
-import { db, state, escapeHtml, isPastDate, openPreviewModal } from "./core.js";
+import { doc, addDoc, updateDoc, deleteDoc, collection, arrayUnion, serverTimestamp } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
+import { db, state, escapeHtml, isPastDate, todayISO, openPreviewModal } from "./core.js";
+
+// ==========================================
+// SHARED VETTING HELPERS
+// ==========================================
+const UTN_CHECKLIST = [
+  { key: 'attire_timings', label: 'Attire & reporting timings accurate' },
+  { key: 'safety_wet', label: 'Safety & wet weather plan checked' },
+  { key: 'ic_squads', label: 'ICs & squad allocations verified' }
+];
+
+const LP_CHECKLIST = [
+  { key: 'wet_weather', label: 'Wet weather plan included' },
+  { key: 'safety_logistics', label: 'Safety & logistics checked' },
+  { key: 'timings_flow', label: 'Timings & lesson flow clear' }
+];
+
+function nowLabel() {
+  return new Date().toLocaleString('en-SG', {
+    day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit'
+  });
+}
+
+function formatTrainingHeader(dateStr) {
+  if (!dateStr) return 'Training — Date TBD';
+  const d = new Date(dateStr + 'T00:00:00');
+  if (isNaN(d.getTime())) return `Training — ${dateStr}`;
+  const formatted = d.toLocaleDateString('en-SG', {
+    weekday: 'short', day: 'numeric', month: 'short', year: 'numeric'
+  });
+  return `Training — ${formatted}`;
+}
+
+function daysUntil(dateStr) {
+  if (!dateStr) return null;
+  const target = Date.parse(dateStr + 'T00:00:00Z');
+  const today = Date.parse(todayISO() + 'T00:00:00Z');
+  if (isNaN(target) || isNaN(today)) return null;
+  return Math.round((target - today) / 86400000);
+}
+
+// Countdown badge: <=1 day = Urgent (red), 2–6 days = Not Vetted/Completed (yellow), >=7 days = Upcoming (green)
+function renderCountdownBadge(dateStr, status) {
+  const diff = daysUntil(dateStr);
+  if (diff === null) return '';
+
+  if (status === 'Approved') {
+    if (diff < 0) return `<span class="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-600">Past Training</span>`;
+    return `<span class="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">✓ Cleared (${diff === 0 ? 'Today' : `${diff}d`})</span>`;
+  }
+
+  if (diff <= 1) {
+    const label = diff < 0 ? 'Urgent • Overdue' : diff === 0 ? 'Urgent • Today' : 'Urgent • 1 day left';
+    return `<span class="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-red-600 text-white shadow-sm">${label}</span>`;
+  }
+
+  if (diff >= 2 && diff <= 6) {
+    const stateLabel = status === 'Revisions Needed'
+      ? 'Not Completed'
+      : status === 'Pending TO Approval'
+        ? 'Not Approved'
+        : 'Not Vetted';
+    return `<span class="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-900 border border-amber-300">${stateLabel} • ${diff}d left</span>`;
+  }
+
+  return `<span class="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800">Upcoming • ${diff}d left</span>`;
+}
+
+function groupByTrainingDate(items, descending = false) {
+  const map = new Map();
+  items.forEach(item => {
+    const key = item.trainingDate || 'No Date';
+    if (!map.has(key)) map.set(key, []);
+    map.get(key).push(item);
+  });
+  const keys = Array.from(map.keys()).sort((a, b) =>
+    descending ? b.localeCompare(a) : a.localeCompare(b)
+  );
+  return keys.map(date => ({ date, items: map.get(date) }));
+}
+
+// 2-Stage Visual Progress Bar for UTNs: CL Submitted -> CI Vetted -> TO Approved
+function renderUTNStepper(item) {
+  const st = item.status || 'Pending CI Vetting';
+  const isRev = st === 'Revisions Needed';
+  const step1Done = true;
+  const step2Done = st === 'Pending TO Approval' || st === 'Approved';
+  const step3Done = st === 'Approved';
+
+  const dotClass = (done, active, err) => {
+    if (err) return 'bg-red-600 text-white border-red-600';
+    if (done) return 'bg-emerald-600 text-white border-emerald-600';
+    if (active) return 'bg-amber-400 text-navy-900 border-amber-500';
+    return 'bg-white text-slate-400 border-slate-300';
+  };
+
+  return `
+    <div class="bg-slate-50 border border-slate-200 rounded-xl px-4 py-3">
+      <div class="flex items-center justify-between gap-2">
+        <!-- Step 1: CL Submitted -->
+        <div class="flex items-center gap-2 shrink-0">
+          <span class="w-6 h-6 rounded-full border-2 flex items-center justify-center text-[11px] font-bold ${dotClass(step1Done && !isRev, false, isRev)}">
+            ${isRev ? '!' : '✓'}
+          </span>
+          <div class="leading-tight">
+            <div class="text-[11px] font-bold text-navy-900">CL Submitted</div>
+            <div class="text-[10px] text-slate-500">v${item.revisionCount || 1}</div>
+          </div>
+        </div>
+
+        <div class="flex-1 h-0.5 ${step2Done ? 'bg-emerald-500' : isRev ? 'bg-red-300' : 'bg-slate-300'}"></div>
+
+        <!-- Step 2: CI Vetted -->
+        <div class="flex items-center gap-2 shrink-0">
+          <span class="w-6 h-6 rounded-full border-2 flex items-center justify-center text-[11px] font-bold ${dotClass(step2Done, st === 'Pending CI Vetting', false)}">
+            ${step2Done ? '✓' : '2'}
+          </span>
+          <div class="leading-tight">
+            <div class="text-[11px] font-bold ${step2Done ? 'text-navy-900' : 'text-slate-600'}">CI Vetted</div>
+            <div class="text-[10px] text-slate-500">${item.vettedBy ? escapeHtml(item.vettedBy) : (st === 'Pending CI Vetting' ? 'In Queue' : 'Pending')}</div>
+          </div>
+        </div>
+
+        <div class="flex-1 h-0.5 ${step3Done ? 'bg-emerald-500' : 'bg-slate-300'}"></div>
+
+        <!-- Step 3: TO Approved -->
+        <div class="flex items-center gap-2 shrink-0">
+          <span class="w-6 h-6 rounded-full border-2 flex items-center justify-center text-[11px] font-bold ${dotClass(step3Done, st === 'Pending TO Approval', false)}">
+            ${step3Done ? '✓' : '3'}
+          </span>
+          <div class="leading-tight">
+            <div class="text-[11px] font-bold ${step3Done ? 'text-emerald-800' : 'text-slate-600'}">TO Approved</div>
+            <div class="text-[10px] text-slate-500">${item.approvedBy ? escapeHtml(item.approvedBy) : (st === 'Pending TO Approval' ? 'Awaiting TO' : 'Locked')}</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+// Timestamped Revision Thread (with backward compatibility for legacy feedback fields)
+function renderRevisionThread(item) {
+  const history = Array.isArray(item.revisionHistory) ? [...item.revisionHistory] : [];
+
+  // Fallback for older items created before revisionHistory existed
+  if (history.length === 0) {
+    if (item.ciFeedback) {
+      history.push({
+        authorName: item.vettedBy || 'CI',
+        authorRole: 'CI',
+        action: 'Vetting Note',
+        text: item.ciFeedback,
+        dateLabel: ''
+      });
+    }
+    if (item.toFeedback) {
+      history.push({
+        authorName: item.approvedBy || 'TO',
+        authorRole: 'TO',
+        action: 'TO Note',
+        text: item.toFeedback,
+        dateLabel: ''
+      });
+    }
+  }
+
+  if (history.length === 0) return '';
+
+  const rolePill = (role) => {
+    if (role === 'TO') return 'bg-purple-900 text-gold-400';
+    if (role === 'HO') return 'bg-navy-900 text-gold-400';
+    if (role === 'CI') return 'bg-blue-700 text-white';
+    return 'bg-slate-200 text-slate-700';
+  };
+
+  return `
+    <div class="bg-slate-50 border border-slate-200 rounded-xl p-3.5 space-y-2.5">
+      <div class="text-[11px] font-bold text-slate-500 uppercase tracking-wide">Revision & Vetting Thread (${history.length})</div>
+      <div class="space-y-2 max-h-52 overflow-y-auto pr-1">
+        ${history.map(entry => `
+          <div class="bg-white border border-slate-200/80 rounded-lg p-2.5">
+            <div class="flex items-center justify-between gap-2 flex-wrap">
+              <div class="flex items-center gap-1.5 flex-wrap">
+                <span class="text-[10px] font-bold px-2 py-0.5 rounded ${rolePill(entry.authorRole)}">${escapeHtml(entry.authorRole || 'Unit')}</span>
+                <span class="text-xs font-semibold text-navy-900">${escapeHtml(entry.authorName || '')}</span>
+                <span class="text-[11px] font-medium text-navy-700">• ${escapeHtml(entry.action || 'Update')}</span>
+              </div>
+              ${entry.dateLabel ? `<span class="text-[10px] text-slate-400">${escapeHtml(entry.dateLabel)}</span>` : ''}
+            </div>
+            ${entry.text ? `<p class="text-xs text-slate-700 mt-1 whitespace-pre-line">${escapeHtml(entry.text)}</p>` : ''}
+          </div>
+        `).join('')}
+      </div>
+    </div>
+  `;
+}
+
+// Vetting Checklist Renderer (interactive for vetting officers/CIs)
+function renderChecklist(collectionName, item, checklistDef, editable) {
+  const checkedMap = item.checklist || {};
+  const checkedCount = checklistDef.filter(c => checkedMap[c.key]).length;
+
+  return `
+    <div class="bg-slate-50 border border-slate-200 rounded-xl p-3.5">
+      <div class="flex items-center justify-between mb-2">
+        <span class="text-[11px] font-bold text-slate-600 uppercase">Vetting Checklist</span>
+        <span class="text-[11px] font-semibold ${checkedCount === checklistDef.length ? 'text-emerald-700' : 'text-slate-400'}">${checkedCount}/${checklistDef.length} checked</span>
+      </div>
+      <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+        ${checklistDef.map(c => `
+          <label class="flex items-center gap-2 text-xs ${editable ? 'cursor-pointer text-slate-700' : 'text-slate-500'}">
+            <input
+              type="checkbox"
+              data-chk-col="${collectionName}"
+              data-chk-id="${item.id}"
+              data-chk-key="${c.key}"
+              class="vet-chk rounded border-slate-300 text-navy-800"
+              ${checkedMap[c.key] ? 'checked' : ''}
+              ${editable ? '' : 'disabled'}
+            />
+            <span>${escapeHtml(c.label)}</span>
+          </label>
+        `).join('')}
+      </div>
+    </div>
+  `;
+}
+
+function bindChecklistListeners(container, itemsByCol) {
+  container.querySelectorAll('.vet-chk').forEach(chk => {
+    chk.addEventListener('change', async () => {
+      const col = chk.dataset.chkCol;
+      const id = chk.dataset.chkId;
+      const key = chk.dataset.chkKey;
+      const item = (itemsByCol[col] || []).find(x => x.id === id);
+      const updated = { ...(item?.checklist || {}), [key]: chk.checked };
+      await updateDoc(doc(db, col, id), {
+        checklist: updated,
+        updatedAt: serverTimestamp()
+      });
+    });
+  });
+}
 
 // ==========================================
 // CL SUBMISSIONS HUB (UTN & LESSON PLANS)
@@ -10,7 +252,7 @@ export function renderSubmissionsHub(container) {
       <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-4 flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 class="text-lg font-bold text-navy-900">Cadet Leader Submissions</h2>
-          <p class="text-xs text-slate-500">Submit Unit Training Notices (CI → TO approval) or Lesson Plans (CI vetting).</p>
+          <p class="text-xs text-slate-500">Submit Unit Training Notices (CI → TO approval) or Lesson Plans (CI vetting), grouped by training date.</p>
         </div>
         <div class="flex items-center gap-2 flex-wrap">
           <div class="inline-flex bg-slate-100 p-1 rounded-xl">
@@ -61,16 +303,17 @@ function renderSubmitUTN(container) {
   const list = state.allTrainingNotices.filter(n =>
     state.submissionArchive ? isPastDate(n.trainingDate) : !isPastDate(n.trainingDate)
   );
+  const groups = groupByTrainingDate(list, state.submissionArchive);
 
   container.innerHTML = `
     <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
       <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-6 h-fit">
         <h3 class="text-base font-bold text-navy-900">Submit Unit Training Notice</h3>
-        <p class="text-xs text-slate-500 mt-0.5 mb-4">Workflow: <strong>CL → CI Vetting → TO Approval → Published to Schedule</strong>.</p>
+        <p class="text-xs text-slate-500 mt-0.5 mb-4">Workflow: <strong>CL → CI Vetting → TO Approval → Published</strong>.</p>
         <form id="utn-submit-form" class="space-y-3">
           <div>
-            <label class="block text-xs font-semibold text-slate-700 mb-1">Notice Title</label>
-            <input type="text" id="utn-title" required placeholder="e.g. Unit Training Notice — 6 Mar Parade" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-navy-700" />
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Training Notice Title</label>
+            <input type="text" id="utn-title" required placeholder="e.g. Unit Training Notice — 6 Mar Training" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-navy-700" />
           </div>
           <div>
             <label class="block text-xs font-semibold text-slate-700 mb-1">Training Date</label>
@@ -90,52 +333,56 @@ function renderSubmitUTN(container) {
         </form>
       </div>
 
-      <div class="lg:col-span-2 space-y-4">
-        <h3 class="text-base font-bold text-navy-900">${state.submissionArchive ? 'Archived' : 'Upcoming'} Unit Training Notices (${list.length})</h3>
-        ${list.length === 0 ? `
+      <div class="lg:col-span-2 space-y-6">
+        ${groups.length === 0 ? `
           <div class="bg-white rounded-2xl border border-dashed border-slate-300 p-10 text-center">
             <p class="text-sm font-semibold text-slate-600">No ${state.submissionArchive ? 'archived' : 'upcoming'} Unit Training Notices.</p>
           </div>
-        ` : list.map(n => `
-          <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-5 space-y-3">
-            <div class="flex flex-wrap items-start justify-between gap-2">
-              <div>
-                <div class="flex items-center gap-2 flex-wrap">
-                  <span class="text-[11px] font-bold px-2.5 py-0.5 rounded-full ${statusBadge[n.status] || statusBadge['Pending CI Vetting']}">${escapeHtml(n.status)}</span>
-                  <span class="text-[11px] text-slate-500">Training Date: <strong>${escapeHtml(n.trainingDate)}</strong></span>
-                </div>
-                <h4 class="font-bold text-navy-900 text-base mt-1">${escapeHtml(n.title)}</h4>
-                <p class="text-xs text-slate-500">Submitted by ${escapeHtml(n.submittedByName)}</p>
-              </div>
-              <button data-utn-preview="${n.id}" class="utn-preview-btn bg-navy-800 hover:bg-navy-700 text-white text-xs font-semibold px-3.5 py-1.5 rounded-lg transition">
-                Preview Doc
-              </button>
+        ` : groups.map(grp => `
+          <div class="space-y-3">
+            <div class="flex items-center justify-between border-b border-slate-200 pb-1.5">
+              <h3 class="text-sm font-extrabold text-navy-900 uppercase tracking-wide">${escapeHtml(formatTrainingHeader(grp.date))}</h3>
+              <span class="text-[11px] font-semibold text-slate-500">${grp.items.length} notice${grp.items.length > 1 ? 's' : ''}</span>
             </div>
 
-            ${n.ciFeedback ? `
-              <div class="bg-blue-50 border border-blue-200 rounded-xl p-3">
-                <p class="text-[11px] font-bold text-blue-900 uppercase">CI Vetting Note (${escapeHtml(n.vettedBy || 'CI')})</p>
-                <p class="text-xs text-slate-700 mt-0.5 whitespace-pre-line">${escapeHtml(n.ciFeedback)}</p>
-              </div>
-            ` : ''}
+            ${grp.items.map(n => {
+              const canSelfDelete = n.submittedByEmail === state.currentUserProfile.email && n.status === 'Pending CI Vetting';
+              return `
+                <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-5 space-y-3">
+                  <div class="flex flex-wrap items-start justify-between gap-2">
+                    <div>
+                      <div class="flex items-center gap-2 flex-wrap">
+                        <span class="text-[11px] font-bold px-2.5 py-0.5 rounded-full ${statusBadge[n.status] || statusBadge['Pending CI Vetting']}">${escapeHtml(n.status)}</span>
+                        ${renderCountdownBadge(n.trainingDate, n.status)}
+                        <span class="text-[11px] font-semibold px-2 py-0.5 rounded bg-slate-100 text-slate-600">v${n.revisionCount || 1}</span>
+                      </div>
+                      <h4 class="font-bold text-navy-900 text-base mt-1.5">${escapeHtml(n.title)}</h4>
+                      <p class="text-xs text-slate-500">Submitted by ${escapeHtml(n.submittedByName)}</p>
+                    </div>
+                    <div class="flex items-center gap-2">
+                      <button data-utn-preview="${n.id}" class="utn-preview-btn bg-navy-800 hover:bg-navy-700 text-white text-xs font-semibold px-3.5 py-1.5 rounded-lg transition">
+                        Preview Doc
+                      </button>
+                      ${canSelfDelete ? `<button data-cl-del-utn="${n.id}" class="cl-del-utn-btn text-xs text-red-600 hover:underline font-medium px-1.5">Delete Draft</button>` : ''}
+                    </div>
+                  </div>
 
-            ${n.toFeedback ? `
-              <div class="bg-amber-50 border border-amber-200 rounded-xl p-3">
-                <p class="text-[11px] font-bold text-amber-900 uppercase">TO Approval Note (${escapeHtml(n.approvedBy || 'TO')})</p>
-                <p class="text-xs text-slate-700 mt-0.5 whitespace-pre-line">${escapeHtml(n.toFeedback)}</p>
-              </div>
-            ` : ''}
+                  ${renderUTNStepper(n)}
+                  ${renderRevisionThread(n)}
 
-            ${(n.status === 'Revisions Needed' || n.status === 'Pending CI Vetting') ? `
-              <form data-utn-edit="${n.id}" class="utn-edit-form bg-slate-50 border border-slate-200 rounded-xl p-3 space-y-2">
-                <label class="block text-[11px] font-bold text-slate-700 uppercase">Update Google Doc Link / Notes${n.status === 'Revisions Needed' ? ' & Resubmit' : ''}</label>
-                <input type="url" required value="${escapeHtml(n.url)}" class="utn-edit-url w-full border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs bg-white" />
-                <input type="text" value="${escapeHtml(n.notes || '')}" placeholder="Updated remarks (optional)" class="utn-edit-notes w-full border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs bg-white" />
-                <button type="submit" class="text-xs bg-amber-500 hover:bg-amber-600 text-white font-semibold px-4 py-1.5 rounded-lg transition">
-                  ${n.status === 'Revisions Needed' ? 'Save Link & Resubmit to CI' : 'Update Link'}
-                </button>
-              </form>
-            ` : ''}
+                  ${(n.status === 'Revisions Needed' || n.status === 'Pending CI Vetting') ? `
+                    <form data-utn-edit="${n.id}" class="utn-edit-form bg-slate-50 border border-slate-200 rounded-xl p-3 space-y-2">
+                      <label class="block text-[11px] font-bold text-slate-700 uppercase">Update Google Doc Link / Revision Note${n.status === 'Revisions Needed' ? ' & Resubmit' : ''}</label>
+                      <input type="url" required value="${escapeHtml(n.url)}" class="utn-edit-url w-full border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs bg-white" />
+                      <input type="text" placeholder="Summary of changes made (optional)" class="utn-edit-notes w-full border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs bg-white" />
+                      <button type="submit" class="text-xs bg-amber-500 hover:bg-amber-600 text-white font-semibold px-4 py-1.5 rounded-lg transition">
+                        ${n.status === 'Revisions Needed' ? 'Save & Resubmit (v' + ((n.revisionCount || 1) + 1) + ')' : 'Update Link'}
+                      </button>
+                    </form>
+                  ` : ''}
+                </div>
+              `;
+            }).join('')}
           </div>
         `).join('')}
       </div>
@@ -144,18 +391,29 @@ function renderSubmitUTN(container) {
 
   document.getElementById('utn-submit-form').addEventListener('submit', async (e) => {
     e.preventDefault();
+    const notes = document.getElementById('utn-notes').value.trim();
+    const submitter = `${state.currentUserProfile.rank} ${state.currentUserProfile.name}`;
     await addDoc(collection(db, 'trainingNotices'), {
       title: document.getElementById('utn-title').value.trim(),
       trainingDate: document.getElementById('utn-date').value,
       url: document.getElementById('utn-url').value.trim(),
-      notes: document.getElementById('utn-notes').value.trim(),
+      notes,
       status: 'Pending CI Vetting',
+      revisionCount: 1,
+      checklist: {},
+      revisionHistory: [{
+        authorName: submitter,
+        authorRole: state.activeRoleView,
+        action: 'Submitted v1',
+        text: notes || 'Initial training notice submitted.',
+        dateLabel: nowLabel()
+      }],
       ciFeedback: '',
       vettedBy: '',
       toFeedback: '',
       approvedBy: '',
       submittedByEmail: state.currentUserProfile.email,
-      submittedByName: `${state.currentUserProfile.rank} ${state.currentUserProfile.name}`,
+      submittedByName: submitter,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp()
     });
@@ -169,13 +427,35 @@ function renderSubmitUTN(container) {
     });
   });
 
+  container.querySelectorAll('.cl-del-utn-btn').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      if (confirm('Delete this draft Unit Training Notice?')) {
+        await deleteDoc(doc(db, 'trainingNotices', btn.dataset.clDelUtn));
+      }
+    });
+  });
+
   container.querySelectorAll('.utn-edit-form').forEach(form => {
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
-      await updateDoc(doc(db, 'trainingNotices', form.dataset.utnEdit), {
+      const id = form.dataset.utnEdit;
+      const item = state.allTrainingNotices.find(x => x.id === id);
+      const isResubmit = item?.status === 'Revisions Needed';
+      const nextRev = isResubmit ? (item.revisionCount || 1) + 1 : (item?.revisionCount || 1);
+      const changeNote = form.querySelector('.utn-edit-notes').value.trim();
+
+      await updateDoc(doc(db, 'trainingNotices', id), {
         url: form.querySelector('.utn-edit-url').value.trim(),
-        notes: form.querySelector('.utn-edit-notes').value.trim(),
+        notes: changeNote || item?.notes || '',
         status: 'Pending CI Vetting',
+        revisionCount: nextRev,
+        revisionHistory: arrayUnion({
+          authorName: `${state.currentUserProfile.rank} ${state.currentUserProfile.name}`,
+          authorRole: state.activeRoleView,
+          action: isResubmit ? `Resubmitted v${nextRev}` : 'Updated Link',
+          text: changeNote || 'Updated Google Doc link.',
+          dateLabel: nowLabel()
+        }),
         updatedAt: serverTimestamp()
       });
     });
@@ -192,6 +472,7 @@ function renderSubmitLessonPlans(container) {
   const list = state.allLessonPlans.filter(lp =>
     state.submissionArchive ? isPastDate(lp.trainingDate) : !isPastDate(lp.trainingDate)
   );
+  const groups = groupByTrainingDate(list, state.submissionArchive);
 
   container.innerHTML = `
     <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
@@ -232,46 +513,56 @@ function renderSubmitLessonPlans(container) {
         </form>
       </div>
 
-      <div class="lg:col-span-2 space-y-4">
-        <h3 class="text-base font-bold text-navy-900">${state.submissionArchive ? 'Archived' : 'Upcoming'} Lesson Plans (${list.length})</h3>
-        ${list.length === 0 ? `
+      <div class="lg:col-span-2 space-y-6">
+        ${groups.length === 0 ? `
           <div class="bg-white rounded-2xl border border-dashed border-slate-300 p-10 text-center">
             <p class="text-sm font-semibold text-slate-600">No ${state.submissionArchive ? 'archived' : 'upcoming'} lesson plans.</p>
           </div>
-        ` : list.map(lp => `
-          <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-5 space-y-3">
-            <div class="flex flex-wrap items-start justify-between gap-2">
-              <div>
-                <div class="flex items-center gap-2 flex-wrap">
-                  <span class="text-[11px] font-bold px-2.5 py-0.5 rounded-full ${statusBadge[lp.status] || statusBadge.Pending}">${escapeHtml(lp.status)}</span>
-                  <span class="text-[11px] font-semibold px-2 py-0.5 rounded bg-slate-100 text-slate-700">${escapeHtml(lp.squad)}</span>
-                  <span class="text-[11px] text-slate-500">Training: <strong>${escapeHtml(lp.trainingDate)}</strong></span>
-                </div>
-                <h4 class="font-bold text-navy-900 text-base mt-1">${escapeHtml(lp.title)}</h4>
-                <p class="text-xs text-slate-500">Submitted by ${escapeHtml(lp.submittedByName)}</p>
-              </div>
-              <button data-lp-preview="${lp.id}" class="lp-preview-btn bg-navy-800 hover:bg-navy-700 text-white text-xs font-semibold px-3.5 py-1.5 rounded-lg transition">
-                Preview Doc
-              </button>
+        ` : groups.map(grp => `
+          <div class="space-y-3">
+            <div class="flex items-center justify-between border-b border-slate-200 pb-1.5">
+              <h3 class="text-sm font-extrabold text-navy-900 uppercase tracking-wide">${escapeHtml(formatTrainingHeader(grp.date))}</h3>
+              <span class="text-[11px] font-semibold text-slate-500">${grp.items.length} lesson plan${grp.items.length > 1 ? 's' : ''}</span>
             </div>
 
-            ${lp.ciFeedback ? `
-              <div class="bg-amber-50 border border-amber-200 rounded-xl p-3.5">
-                <p class="text-[11px] font-bold text-amber-900 uppercase">Vetting Feedback (${escapeHtml(lp.vettedBy || 'CI')})</p>
-                <p class="text-xs text-slate-700 mt-1 whitespace-pre-line">${escapeHtml(lp.ciFeedback)}</p>
-              </div>
-            ` : ''}
+            ${grp.items.map(lp => {
+              const canSelfDelete = lp.submittedByEmail === state.currentUserProfile.email && lp.status === 'Pending';
+              return `
+                <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-5 space-y-3">
+                  <div class="flex flex-wrap items-start justify-between gap-2">
+                    <div>
+                      <div class="flex items-center gap-2 flex-wrap">
+                        <span class="text-[11px] font-bold px-2.5 py-0.5 rounded-full ${statusBadge[lp.status] || statusBadge.Pending}">${escapeHtml(lp.status)}</span>
+                        <span class="text-[11px] font-semibold px-2 py-0.5 rounded bg-indigo-50 text-indigo-800">${escapeHtml(lp.squad)}</span>
+                        ${renderCountdownBadge(lp.trainingDate, lp.status)}
+                        <span class="text-[11px] font-semibold px-2 py-0.5 rounded bg-slate-100 text-slate-600">v${lp.revisionCount || 1}</span>
+                      </div>
+                      <h4 class="font-bold text-navy-900 text-base mt-1.5">${escapeHtml(lp.title)}</h4>
+                      <p class="text-xs text-slate-500">Submitted by ${escapeHtml(lp.submittedByName)}</p>
+                    </div>
+                    <div class="flex items-center gap-2">
+                      <button data-lp-preview="${lp.id}" class="lp-preview-btn bg-navy-800 hover:bg-navy-700 text-white text-xs font-semibold px-3.5 py-1.5 rounded-lg transition">
+                        Preview Doc
+                      </button>
+                      ${canSelfDelete ? `<button data-cl-del-lp="${lp.id}" class="cl-del-lp-btn text-xs text-red-600 hover:underline font-medium px-1.5">Delete Draft</button>` : ''}
+                    </div>
+                  </div>
 
-            ${(lp.status === 'Revisions Needed' || lp.status === 'Pending') ? `
-              <form data-lp-edit="${lp.id}" class="lp-edit-form bg-slate-50 border border-slate-200 rounded-xl p-3 space-y-2">
-                <label class="block text-[11px] font-bold text-slate-700 uppercase">Update Drive Link / Notes${lp.status === 'Revisions Needed' ? ' & Resubmit' : ''}</label>
-                <input type="url" required value="${escapeHtml(lp.url)}" class="lp-edit-url w-full border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs bg-white" />
-                <input type="text" value="${escapeHtml(lp.notes || '')}" placeholder="Updated notes (optional)" class="lp-edit-notes w-full border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs bg-white" />
-                <button type="submit" class="text-xs bg-amber-500 hover:bg-amber-600 text-white font-semibold px-4 py-1.5 rounded-lg transition">
-                  ${lp.status === 'Revisions Needed' ? 'Save Link & Resubmit for Vetting' : 'Update Link'}
-                </button>
-              </form>
-            ` : ''}
+                  ${renderRevisionThread(lp)}
+
+                  ${(lp.status === 'Revisions Needed' || lp.status === 'Pending') ? `
+                    <form data-lp-edit="${lp.id}" class="lp-edit-form bg-slate-50 border border-slate-200 rounded-xl p-3 space-y-2">
+                      <label class="block text-[11px] font-bold text-slate-700 uppercase">Update Drive Link / Revision Note${lp.status === 'Revisions Needed' ? ' & Resubmit' : ''}</label>
+                      <input type="url" required value="${escapeHtml(lp.url)}" class="lp-edit-url w-full border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs bg-white" />
+                      <input type="text" placeholder="Summary of changes made (optional)" class="lp-edit-notes w-full border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs bg-white" />
+                      <button type="submit" class="text-xs bg-amber-500 hover:bg-amber-600 text-white font-semibold px-4 py-1.5 rounded-lg transition">
+                        ${lp.status === 'Revisions Needed' ? 'Save & Resubmit (v' + ((lp.revisionCount || 1) + 1) + ')' : 'Update Link'}
+                      </button>
+                    </form>
+                  ` : ''}
+                </div>
+              `;
+            }).join('')}
           </div>
         `).join('')}
       </div>
@@ -280,17 +571,28 @@ function renderSubmitLessonPlans(container) {
 
   document.getElementById('lp-submit-form').addEventListener('submit', async (e) => {
     e.preventDefault();
+    const notes = document.getElementById('lp-notes').value.trim();
+    const submitter = `${state.currentUserProfile.rank} ${state.currentUserProfile.name}`;
     await addDoc(collection(db, 'lessonPlans'), {
       title: document.getElementById('lp-title').value.trim(),
       trainingDate: document.getElementById('lp-date').value,
       squad: document.getElementById('lp-squad').value,
       url: document.getElementById('lp-url').value.trim(),
-      notes: document.getElementById('lp-notes').value.trim(),
+      notes,
       status: 'Pending',
+      revisionCount: 1,
+      checklist: {},
+      revisionHistory: [{
+        authorName: submitter,
+        authorRole: state.activeRoleView,
+        action: 'Submitted v1',
+        text: notes || 'Initial lesson plan submitted.',
+        dateLabel: nowLabel()
+      }],
       ciFeedback: '',
       vettedBy: '',
       submittedByEmail: state.currentUserProfile.email,
-      submittedByName: `${state.currentUserProfile.rank} ${state.currentUserProfile.name}`,
+      submittedByName: submitter,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp()
     });
@@ -304,13 +606,35 @@ function renderSubmitLessonPlans(container) {
     });
   });
 
+  container.querySelectorAll('.cl-del-lp-btn').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      if (confirm('Delete this draft lesson plan?')) {
+        await deleteDoc(doc(db, 'lessonPlans', btn.dataset.clDelLp));
+      }
+    });
+  });
+
   container.querySelectorAll('.lp-edit-form').forEach(form => {
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
-      await updateDoc(doc(db, 'lessonPlans', form.dataset.lpEdit), {
+      const id = form.dataset.lpEdit;
+      const item = state.allLessonPlans.find(x => x.id === id);
+      const isResubmit = item?.status === 'Revisions Needed';
+      const nextRev = isResubmit ? (item.revisionCount || 1) + 1 : (item?.revisionCount || 1);
+      const changeNote = form.querySelector('.lp-edit-notes').value.trim();
+
+      await updateDoc(doc(db, 'lessonPlans', id), {
         url: form.querySelector('.lp-edit-url').value.trim(),
-        notes: form.querySelector('.lp-edit-notes').value.trim(),
+        notes: changeNote || item?.notes || '',
         status: 'Pending',
+        revisionCount: nextRev,
+        revisionHistory: arrayUnion({
+          authorName: `${state.currentUserProfile.rank} ${state.currentUserProfile.name}`,
+          authorRole: state.activeRoleView,
+          action: isResubmit ? `Resubmitted v${nextRev}` : 'Updated Link',
+          text: changeNote || 'Updated Google Drive link.',
+          dateLabel: nowLabel()
+        }),
         updatedAt: serverTimestamp()
       });
     });
@@ -329,7 +653,7 @@ export function renderVettingHub(container) {
       <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-4 flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 class="text-lg font-bold text-navy-900">Vetting & Approvals Queue</h2>
-          <p class="text-xs text-slate-500">UTNs require CI vetting followed by TO approval before publishing to the Schedule.</p>
+          <p class="text-xs text-slate-500">Grouped by training date. UTNs require CI vetting followed by TO approval before publishing.</p>
         </div>
         <div class="flex items-center gap-2 flex-wrap">
           <div class="inline-flex bg-slate-100 p-1 rounded-xl">
@@ -384,9 +708,10 @@ function renderUTNVetting(container) {
     const matchStatus = state.utnFilter === 'All' || n.status === state.utnFilter;
     return matchArch && matchStatus;
   });
+  const groups = groupByTrainingDate(filtered, state.vettingArchive);
 
   container.innerHTML = `
-    <div class="space-y-4">
+    <div class="space-y-5">
       <div class="flex gap-1.5 flex-wrap">
         ${['All', 'Pending CI Vetting', 'Pending TO Approval', 'Revisions Needed', 'Approved'].map(st => `
           <button data-utnfilter="${st}" class="utnfilter-btn px-3.5 py-1.5 rounded-full text-xs font-semibold transition ${
@@ -395,78 +720,85 @@ function renderUTNVetting(container) {
         `).join('')}
       </div>
 
-      ${filtered.length === 0 ? `
+      ${groups.length === 0 ? `
         <div class="bg-white rounded-2xl border border-dashed border-slate-300 p-10 text-center">
           <p class="text-sm font-semibold text-slate-600">No Unit Training Notices in this view.</p>
         </div>
-      ` : filtered.map(n => `
-        <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-6 space-y-4">
-          <div class="flex flex-wrap items-start justify-between gap-3">
-            <div>
-              <div class="flex items-center gap-2 flex-wrap">
-                <span class="text-[11px] font-bold px-2.5 py-0.5 rounded-full ${statusBadge[n.status] || statusBadge['Pending CI Vetting']}">${escapeHtml(n.status)}</span>
-                <span class="text-xs text-slate-500">Training Date: <strong>${escapeHtml(n.trainingDate)}</strong></span>
-              </div>
-              <h3 class="font-bold text-navy-900 text-lg mt-1">${escapeHtml(n.title)}</h3>
-              <p class="text-xs text-slate-500">Submitted by <strong>${escapeHtml(n.submittedByName)}</strong></p>
-              ${n.notes ? `<p class="text-xs text-slate-600 mt-2 bg-slate-50 p-2.5 rounded-lg border border-slate-100"><strong>CL Notes:</strong> ${escapeHtml(n.notes)}</p>` : ''}
-            </div>
-
-            <div class="flex items-center gap-2">
-              <button data-utn-vpreview="${n.id}" class="utn-vpreview-btn bg-navy-800 hover:bg-navy-700 text-white text-xs font-semibold px-4 py-2 rounded-lg transition">
-                Preview Doc
-              </button>
-              ${['TO', 'HO'].includes(state.activeRoleView) ? `<button data-del-utn="${n.id}" class="del-utn-btn text-xs text-red-500 hover:underline px-2">Delete</button>` : ''}
-            </div>
+      ` : groups.map(grp => `
+        <div class="space-y-3">
+          <div class="flex items-center justify-between border-b border-slate-200 pb-1.5">
+            <h3 class="text-sm font-extrabold text-navy-900 uppercase tracking-wide">${escapeHtml(formatTrainingHeader(grp.date))}</h3>
+            <span class="text-[11px] font-semibold text-slate-500">${grp.items.length} notice${grp.items.length > 1 ? 's' : ''}</span>
           </div>
 
-          ${n.ciFeedback ? `
-            <div class="bg-blue-50 border border-blue-200 rounded-xl p-3">
-              <p class="text-[11px] font-bold text-blue-900 uppercase">CI Vetting Note (${escapeHtml(n.vettedBy || 'CI')})</p>
-              <p class="text-xs text-slate-700 mt-0.5 whitespace-pre-line">${escapeHtml(n.ciFeedback)}</p>
-            </div>
-          ` : ''}
+          ${grp.items.map(n => `
+            <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-6 space-y-4">
+              <div class="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <div class="flex items-center gap-2 flex-wrap">
+                    <span class="text-[11px] font-bold px-2.5 py-0.5 rounded-full ${statusBadge[n.status] || statusBadge['Pending CI Vetting']}">${escapeHtml(n.status)}</span>
+                    ${renderCountdownBadge(n.trainingDate, n.status)}
+                    <span class="text-[11px] font-semibold px-2 py-0.5 rounded bg-slate-100 text-slate-600">v${n.revisionCount || 1}</span>
+                  </div>
+                  <h4 class="font-bold text-navy-900 text-lg mt-1.5">${escapeHtml(n.title)}</h4>
+                  <p class="text-xs text-slate-500">Submitted by <strong>${escapeHtml(n.submittedByName)}</strong></p>
+                </div>
 
-          ${n.toFeedback ? `
-            <div class="bg-amber-50 border border-amber-200 rounded-xl p-3">
-              <p class="text-[11px] font-bold text-amber-900 uppercase">TO Note (${escapeHtml(n.approvedBy || 'TO')})</p>
-              <p class="text-xs text-slate-700 mt-0.5 whitespace-pre-line">${escapeHtml(n.toFeedback)}</p>
-            </div>
-          ` : ''}
-
-          ${canCIVet && !isTO ? `
-            <div class="border-t border-slate-100 pt-4 space-y-3">
-              <label class="block text-xs font-semibold text-slate-700">CI Vetting Remarks</label>
-              <textarea id="utn-cifb-${n.id}" rows="2" placeholder="Leave vetting comments before forwarding to TO..." class="w-full border border-slate-300 rounded-lg px-3 py-2 text-xs focus:outline-none focus:border-navy-700">${escapeHtml(n.ciFeedback || '')}</textarea>
-              <div class="flex flex-wrap gap-2">
-                <button data-utn-ci-id="${n.id}" data-utn-status="Pending TO Approval" class="utn-ci-btn bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold px-4 py-2 rounded-lg transition">
-                  ✓ Vet & Forward to TO
-                </button>
-                <button data-utn-ci-id="${n.id}" data-utn-status="Revisions Needed" class="utn-ci-btn bg-red-600 hover:bg-red-700 text-white text-xs font-semibold px-4 py-2 rounded-lg transition">
-                  ↺ Request Revisions from CL
-                </button>
+                <div class="flex items-center gap-2">
+                  <button data-utn-vpreview="${n.id}" class="utn-vpreview-btn bg-navy-800 hover:bg-navy-700 text-white text-xs font-semibold px-4 py-2 rounded-lg transition">
+                    Preview Doc
+                  </button>
+                  ${['TO', 'HO'].includes(state.activeRoleView) ? `<button data-del-utn="${n.id}" class="del-utn-btn text-xs text-red-500 hover:underline px-2">Delete</button>` : ''}
+                </div>
               </div>
-            </div>
-          ` : ''}
 
-          ${isTO ? `
-            <div class="border-t border-slate-100 pt-4 space-y-3">
-              <label class="block text-xs font-semibold text-slate-700">TO Approval Remarks</label>
-              <textarea id="utn-tofb-${n.id}" rows="2" placeholder="Approving immediately publishes this Google Doc to the Schedule tab..." class="w-full border border-slate-300 rounded-lg px-3 py-2 text-xs focus:outline-none focus:border-navy-700">${escapeHtml(n.toFeedback || '')}</textarea>
-              <div class="flex flex-wrap gap-2">
-                <button data-utn-to-id="${n.id}" data-utn-status="Approved" class="utn-to-btn bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold px-4 py-2 rounded-lg transition">
-                  ✓ Approve & Publish to Schedule
-                </button>
-                <button data-utn-to-id="${n.id}" data-utn-status="Revisions Needed" class="utn-to-btn bg-red-600 hover:bg-red-700 text-white text-xs font-semibold px-4 py-2 rounded-lg transition">
-                  ↺ Request Revisions
-                </button>
-              </div>
+              ${renderUTNStepper(n)}
+              ${renderChecklist('trainingNotices', n, UTN_CHECKLIST, true)}
+              ${renderRevisionThread(n)}
+
+              ${isTO && n.status === 'Pending CI Vetting' ? `
+                <div class="bg-amber-50 border border-amber-300 text-amber-900 text-xs rounded-xl px-3.5 py-2.5">
+                  <strong>Heads up:</strong> This UTN has not been vetted by a CI yet. You may wait for CI vetting or override and approve directly.
+                </div>
+              ` : ''}
+
+              ${canCIVet && !isTO ? `
+                <div class="border-t border-slate-100 pt-4 space-y-3">
+                  <label class="block text-xs font-semibold text-slate-700">Add Vetting Comment</label>
+                  <textarea id="utn-cifb-${n.id}" rows="2" placeholder="Write feedback or confirmation before forwarding to TO..." class="w-full border border-slate-300 rounded-lg px-3 py-2 text-xs focus:outline-none focus:border-navy-700"></textarea>
+                  <div class="flex flex-wrap gap-2">
+                    <button data-utn-ci-id="${n.id}" data-utn-status="Pending TO Approval" class="utn-ci-btn bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold px-4 py-2 rounded-lg transition">
+                      ✓ Vet & Forward to TO
+                    </button>
+                    <button data-utn-ci-id="${n.id}" data-utn-status="Revisions Needed" class="utn-ci-btn bg-red-600 hover:bg-red-700 text-white text-xs font-semibold px-4 py-2 rounded-lg transition">
+                      ↺ Request Revisions from CL
+                    </button>
+                  </div>
+                </div>
+              ` : ''}
+
+              ${isTO ? `
+                <div class="border-t border-slate-100 pt-4 space-y-3">
+                  <label class="block text-xs font-semibold text-slate-700">Add TO Approval Comment</label>
+                  <textarea id="utn-tofb-${n.id}" rows="2" placeholder="Optional remarks (Approving publishes this Google Doc to the Schedule tab)..." class="w-full border border-slate-300 rounded-lg px-3 py-2 text-xs focus:outline-none focus:border-navy-700"></textarea>
+                  <div class="flex flex-wrap gap-2">
+                    <button data-utn-to-id="${n.id}" data-utn-status="Approved" class="utn-to-btn bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold px-4 py-2 rounded-lg transition">
+                      ✓ Approve & Publish to Schedule
+                    </button>
+                    <button data-utn-to-id="${n.id}" data-utn-status="Revisions Needed" class="utn-to-btn bg-red-600 hover:bg-red-700 text-white text-xs font-semibold px-4 py-2 rounded-lg transition">
+                      ↺ Request Revisions
+                    </button>
+                  </div>
+                </div>
+              ` : ''}
             </div>
-          ` : ''}
+          `).join('')}
         </div>
       `).join('')}
     </div>
   `;
+
+  bindChecklistListeners(container, { trainingNotices: state.allTrainingNotices });
 
   container.querySelectorAll('.utnfilter-btn').forEach(btn => {
     btn.addEventListener('click', () => {
@@ -485,11 +817,22 @@ function renderUTNVetting(container) {
   container.querySelectorAll('.utn-ci-btn').forEach(btn => {
     btn.addEventListener('click', async () => {
       const id = btn.dataset.utnCiId;
+      const newStatus = btn.dataset.utnStatus;
       const fbEl = document.getElementById(`utn-cifb-${id}`);
+      const comment = fbEl ? fbEl.value.trim() : '';
+      const actor = `${state.currentUserProfile.rank} ${state.currentUserProfile.name}`;
+
       await updateDoc(doc(db, 'trainingNotices', id), {
-        status: btn.dataset.utnStatus,
-        ciFeedback: fbEl ? fbEl.value.trim() : '',
-        vettedBy: `${state.currentUserProfile.rank} ${state.currentUserProfile.name}`,
+        status: newStatus,
+        ciFeedback: comment,
+        vettedBy: actor,
+        revisionHistory: arrayUnion({
+          authorName: actor,
+          authorRole: state.activeRoleView,
+          action: newStatus === 'Pending TO Approval' ? 'Vetted & Forwarded to TO' : 'Requested Revisions',
+          text: comment || (newStatus === 'Pending TO Approval' ? 'Vetted and forwarded to TO.' : 'Please review and revise.'),
+          dateLabel: nowLabel()
+        }),
         updatedAt: serverTimestamp()
       });
     });
@@ -498,11 +841,22 @@ function renderUTNVetting(container) {
   container.querySelectorAll('.utn-to-btn').forEach(btn => {
     btn.addEventListener('click', async () => {
       const id = btn.dataset.utnToId;
+      const newStatus = btn.dataset.utnStatus;
       const fbEl = document.getElementById(`utn-tofb-${id}`);
+      const comment = fbEl ? fbEl.value.trim() : '';
+      const actor = `${state.currentUserProfile.rank} ${state.currentUserProfile.name}`;
+
       await updateDoc(doc(db, 'trainingNotices', id), {
-        status: btn.dataset.utnStatus,
-        toFeedback: fbEl ? fbEl.value.trim() : '',
-        approvedBy: `${state.currentUserProfile.rank} ${state.currentUserProfile.name}`,
+        status: newStatus,
+        toFeedback: comment,
+        approvedBy: actor,
+        revisionHistory: arrayUnion({
+          authorName: actor,
+          authorRole: state.activeRoleView,
+          action: newStatus === 'Approved' ? 'Approved & Published' : 'TO Requested Revisions',
+          text: comment || (newStatus === 'Approved' ? 'Approved and published to Schedule.' : 'Please revise and resubmit.'),
+          dateLabel: nowLabel()
+        }),
         updatedAt: serverTimestamp()
       });
     });
@@ -529,9 +883,10 @@ function renderLessonPlanVetting(container) {
     const matchStatus = state.lpFilter === 'All' || lp.status === state.lpFilter;
     return matchArch && matchStatus;
   });
+  const groups = groupByTrainingDate(filtered, state.vettingArchive);
 
   container.innerHTML = `
-    <div class="space-y-4">
+    <div class="space-y-5">
       <div class="flex gap-1.5 flex-wrap">
         ${['All', 'Pending', 'Revisions Needed', 'Approved'].map(st => `
           <button data-lpfilter="${st}" class="lpfilter-btn px-3.5 py-1.5 rounded-full text-xs font-semibold transition ${
@@ -540,51 +895,67 @@ function renderLessonPlanVetting(container) {
         `).join('')}
       </div>
 
-      ${filtered.length === 0 ? `
+      ${groups.length === 0 ? `
         <div class="bg-white rounded-2xl border border-dashed border-slate-300 p-10 text-center">
           <p class="text-sm font-semibold text-slate-600">No lesson plans in this view.</p>
         </div>
-      ` : filtered.map(lp => `
-        <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-6 space-y-4">
-          <div class="flex flex-wrap items-start justify-between gap-3">
-            <div>
-              <div class="flex items-center gap-2 flex-wrap">
-                <span class="text-[11px] font-bold px-2.5 py-0.5 rounded-full ${statusBadge[lp.status] || statusBadge.Pending}">${escapeHtml(lp.status)}</span>
-                <span class="text-[11px] font-semibold px-2 py-0.5 rounded bg-slate-100 text-slate-700">${escapeHtml(lp.squad)}</span>
-                <span class="text-xs text-slate-500">Training Date: <strong>${escapeHtml(lp.trainingDate)}</strong></span>
-              </div>
-              <h3 class="font-bold text-navy-900 text-lg mt-1">${escapeHtml(lp.title)}</h3>
-              <p class="text-xs text-slate-500">Submitted by <strong>${escapeHtml(lp.submittedByName)}</strong></p>
-              ${lp.notes ? `<p class="text-xs text-slate-600 mt-2 bg-slate-50 p-2.5 rounded-lg border border-slate-100"><strong>CL Notes:</strong> ${escapeHtml(lp.notes)}</p>` : ''}
-            </div>
-
-            <div class="flex items-center gap-2">
-              <button data-vet-preview="${lp.id}" class="vet-preview-btn bg-navy-800 hover:bg-navy-700 text-white text-xs font-semibold px-4 py-2 rounded-lg transition">
-                Preview Doc
-              </button>
-              <button data-del-lp="${lp.id}" class="del-lp-btn text-xs text-red-500 hover:underline px-2">Delete</button>
-            </div>
+      ` : groups.map(grp => `
+        <div class="space-y-3">
+          <div class="flex items-center justify-between border-b border-slate-200 pb-1.5">
+            <h3 class="text-sm font-extrabold text-navy-900 uppercase tracking-wide">${escapeHtml(formatTrainingHeader(grp.date))}</h3>
+            <span class="text-[11px] font-semibold text-slate-500">${grp.items.length} lesson plan${grp.items.length > 1 ? 's' : ''}</span>
           </div>
 
-          <div class="border-t border-slate-100 pt-4 space-y-3">
-            <label class="block text-xs font-semibold text-slate-700">Vetting Feedback / Comments for CL</label>
-            <textarea id="fb-${lp.id}" rows="2" placeholder="Write clear, actionable feedback..." class="w-full border border-slate-300 rounded-lg px-3 py-2 text-xs focus:outline-none focus:border-navy-700">${escapeHtml(lp.ciFeedback || '')}</textarea>
-            <div class="flex flex-wrap gap-2">
-              <button data-vet-id="${lp.id}" data-new-status="Approved" class="vet-action-btn bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold px-4 py-2 rounded-lg transition">
-                ✓ Approve Lesson Plan
-              </button>
-              <button data-vet-id="${lp.id}" data-new-status="Revisions Needed" class="vet-action-btn bg-red-600 hover:bg-red-700 text-white text-xs font-semibold px-4 py-2 rounded-lg transition">
-                ↺ Request Revisions
-              </button>
-              <button data-vet-id="${lp.id}" data-new-status="Pending" class="vet-action-btn bg-slate-200 hover:bg-slate-300 text-slate-700 text-xs font-semibold px-3 py-2 rounded-lg transition">
-                Reset to Pending
-              </button>
-            </div>
+          <div class="grid grid-cols-1 gap-4">
+            ${grp.items.map(lp => `
+              <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-6 space-y-4">
+                <div class="flex flex-wrap items-start justify-between gap-3">
+                  <div>
+                    <div class="flex items-center gap-2 flex-wrap">
+                      <span class="text-[11px] font-bold px-2.5 py-0.5 rounded-full ${statusBadge[lp.status] || statusBadge.Pending}">${escapeHtml(lp.status)}</span>
+                      <span class="text-[11px] font-semibold px-2 py-0.5 rounded bg-indigo-50 text-indigo-800">${escapeHtml(lp.squad)}</span>
+                      ${renderCountdownBadge(lp.trainingDate, lp.status)}
+                      <span class="text-[11px] font-semibold px-2 py-0.5 rounded bg-slate-100 text-slate-600">v${lp.revisionCount || 1}</span>
+                    </div>
+                    <h4 class="font-bold text-navy-900 text-lg mt-1.5">${escapeHtml(lp.title)}</h4>
+                    <p class="text-xs text-slate-500">Submitted by <strong>${escapeHtml(lp.submittedByName)}</strong></p>
+                  </div>
+
+                  <div class="flex items-center gap-2">
+                    <button data-vet-preview="${lp.id}" class="vet-preview-btn bg-navy-800 hover:bg-navy-700 text-white text-xs font-semibold px-4 py-2 rounded-lg transition">
+                      Preview Doc
+                    </button>
+                    <button data-del-lp="${lp.id}" class="del-lp-btn text-xs text-red-500 hover:underline px-2">Delete</button>
+                  </div>
+                </div>
+
+                ${renderChecklist('lessonPlans', lp, LP_CHECKLIST, true)}
+                ${renderRevisionThread(lp)}
+
+                <div class="border-t border-slate-100 pt-4 space-y-3">
+                  <label class="block text-xs font-semibold text-slate-700">Add Vetting Comment for CL</label>
+                  <textarea id="fb-${lp.id}" rows="2" placeholder="Write clear, actionable feedback..." class="w-full border border-slate-300 rounded-lg px-3 py-2 text-xs focus:outline-none focus:border-navy-700"></textarea>
+                  <div class="flex flex-wrap gap-2">
+                    <button data-vet-id="${lp.id}" data-new-status="Approved" class="vet-action-btn bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold px-4 py-2 rounded-lg transition">
+                      ✓ Approve Lesson Plan
+                    </button>
+                    <button data-vet-id="${lp.id}" data-new-status="Revisions Needed" class="vet-action-btn bg-red-600 hover:bg-red-700 text-white text-xs font-semibold px-4 py-2 rounded-lg transition">
+                      ↺ Request Revisions
+                    </button>
+                    <button data-vet-id="${lp.id}" data-new-status="Pending" class="vet-action-btn bg-slate-200 hover:bg-slate-300 text-slate-700 text-xs font-semibold px-3 py-2 rounded-lg transition">
+                      Reset to Pending
+                    </button>
+                  </div>
+                </div>
+              </div>
+            `).join('')}
           </div>
         </div>
       `).join('')}
     </div>
   `;
+
+  bindChecklistListeners(container, { lessonPlans: state.allLessonPlans });
 
   container.querySelectorAll('.lpfilter-btn').forEach(btn => {
     btn.addEventListener('click', () => {
@@ -603,11 +974,22 @@ function renderLessonPlanVetting(container) {
   container.querySelectorAll('.vet-action-btn').forEach(btn => {
     btn.addEventListener('click', async () => {
       const id = btn.dataset.vetId;
+      const newStatus = btn.dataset.newStatus;
       const fbEl = document.getElementById(`fb-${id}`);
+      const comment = fbEl ? fbEl.value.trim() : '';
+      const actor = `${state.currentUserProfile.rank} ${state.currentUserProfile.name}`;
+
       await updateDoc(doc(db, 'lessonPlans', id), {
-        status: btn.dataset.newStatus,
-        ciFeedback: fbEl ? fbEl.value.trim() : '',
-        vettedBy: `${state.currentUserProfile.rank} ${state.currentUserProfile.name}`,
+        status: newStatus,
+        ciFeedback: comment,
+        vettedBy: actor,
+        revisionHistory: arrayUnion({
+          authorName: actor,
+          authorRole: state.activeRoleView,
+          action: newStatus === 'Approved' ? 'Approved Lesson Plan' : newStatus === 'Revisions Needed' ? 'Requested Revisions' : 'Reset to Pending',
+          text: comment || (newStatus === 'Approved' ? 'Lesson plan approved.' : 'Status updated.'),
+          dateLabel: nowLabel()
+        }),
         updatedAt: serverTimestamp()
       });
     });
