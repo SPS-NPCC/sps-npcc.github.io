@@ -1,4 +1,4 @@
-import { doc, setDoc, deleteDoc, serverTimestamp } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
+import { doc, setDoc, updateDoc, deleteDoc, writeBatch, serverTimestamp } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
 import { db, state, escapeHtml, parseBirthdayToMMDD, formatBirthdayMMDD } from "./core.js";
 
 const MONTHS = [
@@ -8,11 +8,71 @@ const MONTHS = [
   { val: '10', label: 'Oct' }, { val: '11', label: 'Nov' }, { val: '12', label: 'Dec' }
 ];
 
+const SQUAD_LIST = ['Sec 1', 'Sec 2', 'Sec 3', 'Sec 4', 'Graduated', 'N/A'];
+const NPCC_RANKS = ['CDT', 'LCP', 'CPL', 'SGT', 'SSG', 'SI', 'CI', 'HO', 'H/INSP', 'INSP (NPCC)', 'ASP (NPCC)'];
+
+// Module-local UI state for Admin Panel
+let rosterSquadFilter = 'All';
+let rosterSearch = '';
+let selectedEmails = new Set();
+let statusToast = '';
+
+function showToast(msg, container) {
+  statusToast = msg;
+  renderAdminPanel(container);
+  setTimeout(() => {
+    if (statusToast === msg) {
+      statusToast = '';
+      const el = document.getElementById('admin-toast');
+      if (el) el.classList.add('hidden');
+    }
+  }, 4000);
+}
+
 export function renderAdminPanel(container) {
+  // Strict Website Admin Guard (also enforced server-side by Firestore Security Rules)
+  if (!state.currentUserProfile?.isAdmin) {
+    container.innerHTML = `
+      <div class="bg-white rounded-2xl shadow-sm border border-red-200 p-8 text-center max-w-lg mx-auto mt-6">
+        <h2 class="text-lg font-bold text-red-700">Website Admin Access Only</h2>
+        <p class="text-xs text-slate-600 mt-2">Roster management, promotions, rank updates, and annual squad rollovers are restricted to Website Admins.</p>
+      </div>
+    `;
+    return;
+  }
+
   const roleOrder = { TO: 1, HO: 2, CI: 3, CL: 4, Cadet: 5 };
-  const sorted = [...state.allUsers].sort((a, b) =>
-    (roleOrder[a.role] || 9) - (roleOrder[b.role] || 9) || (a.name || '').localeCompare(b.name || '')
+  const levelOrder = { 'Sec 1': 1, 'Sec 2': 2, 'Sec 3': 3, 'Sec 4': 4, 'Graduated': 5, 'N/A': 6 };
+
+  // Drop stale selections if users were removed
+  const validEmailSet = new Set(state.allUsers.map(u => u.email));
+  selectedEmails.forEach(em => { if (!validEmailSet.has(em)) selectedEmails.delete(em); });
+
+  const sortedAll = [...state.allUsers].sort((a, b) =>
+    (roleOrder[a.role] || 9) - (roleOrder[b.role] || 9) ||
+    (levelOrder[a.level || 'N/A'] || 9) - (levelOrder[b.level || 'N/A'] || 9) ||
+    (a.name || '').localeCompare(b.name || '')
   );
+
+  const filtered = sortedAll.filter(u => {
+    const matchSquad = rosterSquadFilter === 'All' || (u.level || 'N/A') === rosterSquadFilter;
+    const q = rosterSearch.trim().toLowerCase();
+    const matchSearch = !q ||
+      (u.name || '').toLowerCase().includes(q) ||
+      (u.email || '').toLowerCase().includes(q) ||
+      (u.rank || '').toLowerCase().includes(q) ||
+      (u.role || '').toLowerCase().includes(q);
+    return matchSquad && matchSearch;
+  });
+
+  // Live counts for Annual Squad Rollover preview
+  const sec1Count = state.allUsers.filter(u => u.level === 'Sec 1').length;
+  const sec2Count = state.allUsers.filter(u => u.level === 'Sec 2').length;
+  const sec3Count = state.allUsers.filter(u => u.level === 'Sec 3').length;
+  const sec4Count = state.allUsers.filter(u => u.level === 'Sec 4').length;
+  const gradCount = state.allUsers.filter(u => u.level === 'Graduated').length;
+
+  const allVisibleSelected = filtered.length > 0 && filtered.every(u => selectedEmails.has(u.email));
 
   const dayOptions = Array.from({ length: 31 }, (_, i) => {
     const v = String(i + 1).padStart(2, '0');
@@ -20,151 +80,452 @@ export function renderAdminPanel(container) {
   }).join('');
 
   container.innerHTML = `
-    <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
-      <div class="space-y-4">
-        <!-- Single Add / Edit Member -->
-        <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-6">
-          <div class="flex items-center justify-between mb-1">
-            <h2 class="text-lg font-bold text-navy-900" id="admin-form-title">Add / Edit Member</h2>
-            <button type="button" id="admin-form-reset" class="hidden text-xs text-slate-500 hover:underline">Clear</button>
-          </div>
-          <p class="text-xs text-slate-500 mb-4">Click "Edit" on any member below to update their rank, squad, role, or birthday.</p>
-          <form id="add-user-form" class="space-y-3">
-            <div>
-              <label class="block text-xs font-semibold text-slate-700 mb-1">Google Email</label>
-              <input type="email" id="f-email" required placeholder="cadet@gmail.com" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-navy-700" />
-            </div>
-            <div>
-              <label class="block text-xs font-semibold text-slate-700 mb-1">Full Name</label>
-              <input type="text" id="f-name" required placeholder="e.g. Ryan Tan" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-navy-700" />
-            </div>
-            <div class="grid grid-cols-3 gap-2">
-              <div>
-                <label class="block text-xs font-semibold text-slate-700 mb-1">Rank</label>
-                <input type="text" id="f-rank" required placeholder="CPL" class="w-full border border-slate-300 rounded-lg px-2.5 py-2 text-sm focus:outline-none focus:border-navy-700" />
-              </div>
-              <div>
-                <label class="block text-xs font-semibold text-slate-700 mb-1">Role</label>
-                <select id="f-role" class="w-full border border-slate-300 rounded-lg px-2 py-2 text-sm focus:outline-none focus:border-navy-700">
-                  <option value="Cadet">Cadet</option>
-                  <option value="CL">CL</option>
-                  <option value="CI">CI</option>
-                  <option value="HO">HO</option>
-                  <option value="TO">TO</option>
-                </select>
-              </div>
-              <div>
-                <label class="block text-xs font-semibold text-slate-700 mb-1">Squad</label>
-                <select id="f-level" class="w-full border border-slate-300 rounded-lg px-2 py-2 text-sm focus:outline-none focus:border-navy-700">
-                  <option value="Sec 1">Sec 1</option>
-                  <option value="Sec 2">Sec 2</option>
-                  <option value="Sec 3">Sec 3</option>
-                  <option value="Sec 4">Sec 4</option>
-                  <option value="N/A">N/A</option>
-                </select>
-              </div>
-            </div>
+    <datalist id="npcc-rank-list">
+      ${NPCC_RANKS.map(r => `<option value="${r}"></option>`).join('')}
+    </datalist>
 
-            <!-- Birthday (Day & Month Only — No Year Stored) -->
-            <div>
-              <label class="block text-xs font-semibold text-slate-700 mb-1">Birthday — Day & Month Only (Optional)</label>
-              <div class="grid grid-cols-2 gap-2">
-                <select id="f-bday-day" class="w-full border border-slate-300 rounded-lg px-2.5 py-2 text-sm focus:outline-none focus:border-navy-700">
-                  <option value="">Day</option>
-                  ${dayOptions}
-                </select>
-                <select id="f-bday-month" class="w-full border border-slate-300 rounded-lg px-2.5 py-2 text-sm focus:outline-none focus:border-navy-700">
-                  <option value="">Month</option>
-                  ${MONTHS.map(m => `<option value="${m.val}">${m.label}</option>`).join('')}
-                </select>
-              </div>
-            </div>
-
-            <label class="flex items-center gap-2 pt-1 cursor-pointer">
-              <input type="checkbox" id="f-admin" class="rounded border-slate-300 text-navy-800" />
-              <span class="text-xs font-medium text-slate-700">Grant Website Admin Controls</span>
-            </label>
-            <button type="submit" class="w-full bg-navy-800 hover:bg-navy-700 text-white font-semibold text-sm py-2.5 rounded-lg transition">
-              Save Member
-            </button>
-          </form>
-        </div>
-
-        <!-- Bulk Import Panel -->
-        <details class="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
-          <summary class="px-5 py-3.5 cursor-pointer font-bold text-sm text-navy-900 flex items-center justify-between hover:bg-slate-50">
-            <span>📋 Bulk Import Roster (Paste CSV)</span>
-          </summary>
-          <form id="bulk-import-form" class="px-5 pb-5 pt-2 border-t border-slate-100 space-y-3">
-            <p class="text-[11px] text-slate-500">
-              One member per line:<br/>
-              <code>email, name, rank, role, squad, birthday</code><br/>
-              Birthday is optional (e.g. <code>26 Jun</code> or <code>26/06</code>; any year is auto-stripped). Existing admin rights are preserved.
-            </p>
-            <textarea id="bulk-csv" rows="5" required placeholder="alex@students.edu.sg, Alex Lim, LCP, Cadet, Sec 1, 26 Jun&#10;ben@students.edu.sg, Ben Koh, SGT, CL, Sec 3, 14/02" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-xs font-mono focus:outline-none focus:border-navy-700"></textarea>
-            <button type="submit" class="w-full bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold py-2 rounded-lg transition">
-              Import All Lines
-            </button>
-            <p id="bulk-status" class="text-[11px] text-emerald-700 hidden"></p>
-          </form>
-        </details>
+    <div class="space-y-4">
+      <!-- Status Toast -->
+      <div id="admin-toast" class="${statusToast ? '' : 'hidden'} bg-emerald-50 border border-emerald-300 text-emerald-900 text-xs font-semibold px-4 py-3 rounded-xl flex items-center justify-between">
+        <span>✓ ${escapeHtml(statusToast)}</span>
+        <button id="toast-close" class="text-emerald-700 hover:underline ml-3">Dismiss</button>
       </div>
 
-      <!-- Roster Table -->
-      <div class="lg:col-span-2 bg-white rounded-2xl shadow-sm border border-slate-200 p-6">
-        <div class="flex items-center justify-between mb-4">
-          <div>
-            <h2 class="text-lg font-bold text-navy-900">Unit Roster (${sorted.length})</h2>
-            <p class="text-xs text-slate-500">Only listed emails can sign in to the portal.</p>
+      <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        <!-- LEFT SIDEBAR: ADD/EDIT, BULK IMPORT, ANNUAL ROLLOVER -->
+        <div class="space-y-4">
+          <!-- Single Add / Edit Member -->
+          <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-6">
+            <div class="flex items-center justify-between mb-1">
+              <h2 class="text-lg font-bold text-navy-900" id="admin-form-title">Add / Edit Member</h2>
+              <button type="button" id="admin-form-reset" class="hidden text-xs text-slate-500 hover:underline">Clear</button>
+            </div>
+            <p class="text-xs text-slate-500 mb-4">Quick-edit Rank & Squad directly in the table, or click "Edit" for full details.</p>
+            <form id="add-user-form" class="space-y-3">
+              <div>
+                <label class="block text-xs font-semibold text-slate-700 mb-1">Google Email</label>
+                <input type="email" id="f-email" required placeholder="cadet@gmail.com" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-navy-700" />
+              </div>
+              <div>
+                <label class="block text-xs font-semibold text-slate-700 mb-1">Full Name</label>
+                <input type="text" id="f-name" required placeholder="e.g. Ryan Tan" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-navy-700" />
+              </div>
+              <div class="grid grid-cols-3 gap-2">
+                <div>
+                  <label class="block text-xs font-semibold text-slate-700 mb-1">Rank</label>
+                  <input type="text" id="f-rank" list="npcc-rank-list" required placeholder="CPL" class="w-full border border-slate-300 rounded-lg px-2.5 py-2 text-sm focus:outline-none focus:border-navy-700" />
+                </div>
+                <div>
+                  <label class="block text-xs font-semibold text-slate-700 mb-1">Role</label>
+                  <select id="f-role" class="w-full border border-slate-300 rounded-lg px-2 py-2 text-sm focus:outline-none focus:border-navy-700">
+                    <option value="Cadet">Cadet</option>
+                    <option value="CL">CL</option>
+                    <option value="CI">CI</option>
+                    <option value="HO">HO</option>
+                    <option value="TO">TO</option>
+                  </select>
+                </div>
+                <div>
+                  <label class="block text-xs font-semibold text-slate-700 mb-1">Squad</label>
+                  <select id="f-level" class="w-full border border-slate-300 rounded-lg px-2 py-2 text-sm focus:outline-none focus:border-navy-700">
+                    ${SQUAD_LIST.map(s => `<option value="${s}">${s}</option>`).join('')}
+                  </select>
+                </div>
+              </div>
+
+              <div>
+                <label class="block text-xs font-semibold text-slate-700 mb-1">Birthday — Day & Month Only (Optional)</label>
+                <div class="grid grid-cols-2 gap-2">
+                  <select id="f-bday-day" class="w-full border border-slate-300 rounded-lg px-2.5 py-2 text-sm focus:outline-none focus:border-navy-700">
+                    <option value="">Day</option>
+                    ${dayOptions}
+                  </select>
+                  <select id="f-bday-month" class="w-full border border-slate-300 rounded-lg px-2.5 py-2 text-sm focus:outline-none focus:border-navy-700">
+                    <option value="">Month</option>
+                    ${MONTHS.map(m => `<option value="${m.val}">${m.label}</option>`).join('')}
+                  </select>
+                </div>
+              </div>
+
+              <label class="flex items-center gap-2 pt-1 cursor-pointer">
+                <input type="checkbox" id="f-admin" class="rounded border-slate-300 text-navy-800" />
+                <span class="text-xs font-medium text-slate-700">Grant Website Admin Controls</span>
+              </label>
+              <button type="submit" class="w-full bg-navy-800 hover:bg-navy-700 text-white font-semibold text-sm py-2.5 rounded-lg transition">
+                Save Member
+              </button>
+            </form>
           </div>
+
+          <!-- Bulk Import Panel -->
+          <details class="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
+            <summary class="px-5 py-3.5 cursor-pointer font-bold text-sm text-navy-900 flex items-center justify-between hover:bg-slate-50">
+              <span>📋 Bulk Import Roster (Paste CSV)</span>
+            </summary>
+            <form id="bulk-import-form" class="px-5 pb-5 pt-2 border-t border-slate-100 space-y-3">
+              <p class="text-[11px] text-slate-500">
+                One member per line:<br/>
+                <code>email, name, rank, role, squad, birthday</code><br/>
+                Birthday is optional (e.g. <code>26 Jun</code> or <code>26/06</code>; any year is auto-stripped). Existing admin rights are preserved.
+              </p>
+              <textarea id="bulk-csv" rows="5" required placeholder="alex@students.edu.sg, Alex Lim, LCP, Cadet, Sec 1, 26 Jun&#10;ben@students.edu.sg, Ben Koh, SGT, CL, Sec 3, 14/02" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-xs font-mono focus:outline-none focus:border-navy-700"></textarea>
+              <button type="submit" class="w-full bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold py-2 rounded-lg transition">
+                Import All Lines
+              </button>
+            </form>
+          </details>
+
+          <!-- Annual Squad Rollover (Admin Only) -->
+          <details class="bg-white rounded-2xl shadow-sm border border-amber-200 overflow-hidden">
+            <summary class="px-5 py-3.5 cursor-pointer font-bold text-sm text-navy-900 flex items-center justify-between hover:bg-amber-50/50">
+              <span>🎓 Annual Squad Rollover</span>
+              <span class="text-[10px] font-bold uppercase px-2 py-0.5 rounded bg-amber-100 text-amber-800">Admin Only</span>
+            </summary>
+            <div class="px-5 pb-5 pt-3 border-t border-amber-100 space-y-3">
+              <p class="text-xs text-slate-600">Promote every squad up by one academic year in a single step:</p>
+              <div class="bg-slate-50 border border-slate-200 rounded-xl p-3 text-xs space-y-1.5">
+                <div class="flex justify-between"><span>Sec 1 → <strong>Sec 2</strong></span><span class="font-bold text-navy-900">${sec1Count}</span></div>
+                <div class="flex justify-between"><span>Sec 2 → <strong>Sec 3</strong></span><span class="font-bold text-navy-900">${sec2Count}</span></div>
+                <div class="flex justify-between"><span>Sec 3 → <strong>Sec 4</strong></span><span class="font-bold text-navy-900">${sec3Count}</span></div>
+                <div class="flex justify-between border-t border-slate-200 pt-1.5 text-amber-800"><span>Sec 4 (Graduating)</span><span class="font-bold">${sec4Count}</span></div>
+              </div>
+
+              <label class="flex items-start gap-2 cursor-pointer text-xs text-slate-700">
+                <input type="checkbox" id="rollover-upgrade-cl" checked class="mt-0.5 rounded border-slate-300 text-navy-800" />
+                <span>Auto-upgrade <strong>Sec 2 → Sec 3</strong> role from <code>Cadet</code> to <code>CL</code></span>
+              </label>
+
+              <div>
+                <label class="block text-xs font-semibold text-slate-700 mb-1">Action for Graduating Sec 4s</label>
+                <select id="rollover-sec4-action" class="w-full border border-slate-300 rounded-lg px-2.5 py-2 text-xs focus:outline-none focus:border-navy-700">
+                  <option value="flag">Flag as "Graduated" (keep in roster for review)</option>
+                  <option value="remove">Remove Sec 4s from portal immediately</option>
+                </select>
+              </div>
+
+              <button type="button" id="run-rollover-btn" class="w-full bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold py-2.5 rounded-lg transition">
+                Run Annual Squad Rollover
+              </button>
+            </div>
+          </details>
         </div>
-        <div class="overflow-x-auto">
-          <table class="w-full text-left text-sm">
-            <thead>
-              <tr class="border-b border-slate-200 text-xs uppercase text-slate-500">
-                <th class="py-2 pr-3">Member</th>
-                <th class="py-2 px-3">Role / Squad</th>
-                <th class="py-2 px-3">Birthday</th>
-                <th class="py-2 px-3">Admin</th>
-                <th class="py-2 pl-3 text-right">Action</th>
-              </tr>
-            </thead>
-            <tbody class="divide-y divide-slate-100">
-              ${sorted.map(u => {
-                const bdayLabel = formatBirthdayMMDD(u.birthday);
-                return `
-                  <tr class="hover:bg-slate-50">
-                    <td class="py-3 pr-3">
-                      <div class="font-semibold text-navy-900">${escapeHtml(u.rank)} ${escapeHtml(u.name)}</div>
-                      <div class="text-xs text-slate-500">${escapeHtml(u.email)}</div>
-                    </td>
-                    <td class="py-3 px-3 whitespace-nowrap">
-                      <span class="inline-block text-xs font-semibold px-2 py-0.5 rounded-full bg-slate-100 text-navy-800">${escapeHtml(u.role)}</span>
-                      ${u.level && u.level !== 'N/A' ? `<span class="inline-block text-[11px] font-medium px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 ml-1">${escapeHtml(u.level)}</span>` : ''}
-                    </td>
-                    <td class="py-3 px-3 whitespace-nowrap text-xs text-slate-600">
-                      ${bdayLabel ? `🎂 ${escapeHtml(bdayLabel)}` : '<span class="text-slate-300">—</span>'}
-                    </td>
-                    <td class="py-3 px-3">
-                      ${u.isAdmin ? '<span class="text-xs font-bold text-amber-600">Yes</span>' : '<span class="text-xs text-slate-400">No</span>'}
-                    </td>
-                    <td class="py-3 pl-3 text-right whitespace-nowrap space-x-2">
-                      <button data-edit-email="${escapeHtml(u.email)}" class="edit-user-btn text-xs text-navy-700 hover:underline font-medium">Edit</button>
-                      ${u.email === state.currentUserProfile.email
-                        ? '<span class="text-xs text-slate-400 italic">You</span>'
-                        : `<button data-remove="${escapeHtml(u.email)}" class="remove-btn text-xs text-red-600 hover:underline font-medium">Remove</button>`
-                      }
-                    </td>
-                  </tr>
-                `;
-              }).join('')}
-            </tbody>
-          </table>
+
+        <!-- RIGHT PANEL: UNIT ROSTER WITH INLINE EDIT & BULK PROMOTION -->
+        <div class="lg:col-span-2 bg-white rounded-2xl shadow-sm border border-slate-200 p-6 space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 class="text-lg font-bold text-navy-900">Unit Roster (${filtered.length}${filtered.length !== sortedAll.length ? ` of ${sortedAll.length}` : ''})</h2>
+              <p class="text-xs text-slate-500">Edit Rank or Squad inline (auto-saves), or tick multiple members to bulk promote.</p>
+            </div>
+            <input
+              type="text"
+              id="roster-search"
+              value="${escapeHtml(rosterSearch)}"
+              placeholder="Search name, rank, email..."
+              class="border border-slate-300 rounded-xl px-3 py-1.5 text-xs w-full sm:w-52 focus:outline-none focus:border-navy-700"
+            />
+          </div>
+
+          <!-- Squad Filter Pills -->
+          <div class="flex flex-wrap gap-1.5">
+            ${['All', 'Sec 1', 'Sec 2', 'Sec 3', 'Sec 4', ...(gradCount > 0 || rosterSquadFilter === 'Graduated' ? ['Graduated'] : []), 'N/A'].map(sq => `
+              <button data-sq-filter="${sq}" class="sq-filter-btn px-3 py-1 rounded-full text-xs font-semibold transition ${
+                rosterSquadFilter === sq
+                  ? 'bg-navy-900 text-gold-400'
+                  : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+              }">${sq === 'N/A' ? 'Officers / CIs' : sq}</button>
+            `).join('')}
+          </div>
+
+          <!-- Bulk Promotion / Update Bar (appears when 1+ members ticked) -->
+          ${selectedEmails.size > 0 ? `
+            <div class="bg-navy-900 text-white rounded-xl p-4 space-y-3">
+              <div class="flex items-center justify-between gap-2 flex-wrap">
+                <span class="text-xs font-bold text-gold-400">${selectedEmails.size} member${selectedEmails.size > 1 ? 's' : ''} selected</span>
+                <button type="button" id="clear-selection-btn" class="text-[11px] text-slate-300 hover:text-white underline">Clear Selection</button>
+              </div>
+              <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                <input type="text" id="bulk-rank" list="npcc-rank-list" placeholder="New Rank (leave blank to keep)" class="bg-white text-slate-900 rounded-lg px-2.5 py-1.5 text-xs focus:outline-none" />
+                <select id="bulk-squad" class="bg-white text-slate-900 rounded-lg px-2.5 py-1.5 text-xs focus:outline-none">
+                  <option value="">Squad: Keep Current</option>
+                  ${SQUAD_LIST.map(s => `<option value="${s}">Squad → ${s}</option>`).join('')}
+                </select>
+                <select id="bulk-role" class="bg-white text-slate-900 rounded-lg px-2.5 py-1.5 text-xs focus:outline-none">
+                  <option value="">Role: Keep Current</option>
+                  <option value="Cadet">Role → Cadet</option>
+                  <option value="CL">Role → CL</option>
+                  <option value="CI">Role → CI</option>
+                  <option value="HO">Role → HO</option>
+                  <option value="TO">Role → TO</option>
+                </select>
+              </div>
+              <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
+                <button type="button" id="apply-bulk-update-btn" class="bg-gold-400 hover:bg-gold-500 text-navy-900 font-bold text-xs px-4 py-2 rounded-lg transition">
+                  Apply Update to ${selectedEmails.size} Selected
+                </button>
+                <button type="button" id="bulk-remove-btn" class="text-xs text-red-300 hover:text-red-200 underline">
+                  Remove Selected
+                </button>
+              </div>
+            </div>
+          ` : ''}
+
+          <!-- Roster Table -->
+          <div class="overflow-x-auto">
+            <table class="w-full text-left text-sm">
+              <thead>
+                <tr class="border-b border-slate-200 text-xs uppercase text-slate-500">
+                  <th class="py-2 pr-2 w-8">
+                    <input type="checkbox" id="select-all-visible" class="rounded border-slate-300 text-navy-800 cursor-pointer" ${allVisibleSelected ? 'checked' : ''} title="Select all visible" />
+                  </th>
+                  <th class="py-2 pr-3">Member</th>
+                  <th class="py-2 px-2">Rank</th>
+                  <th class="py-2 px-2">Squad</th>
+                  <th class="py-2 px-2">Role</th>
+                  <th class="py-2 px-2">B'day</th>
+                  <th class="py-2 pl-2 text-right">Action</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-slate-100">
+                ${filtered.length === 0 ? `
+                  <tr><td colspan="7" class="py-8 text-center text-xs text-slate-400">No members match this filter.</td></tr>
+                ` : filtered.map(u => {
+                  const bdayLabel = formatBirthdayMMDD(u.birthday);
+                  const isChecked = selectedEmails.has(u.email);
+                  const isSelf = u.email === state.currentUserProfile.email;
+                  return `
+                    <tr class="hover:bg-slate-50 ${isChecked ? 'bg-indigo-50/40' : ''}">
+                      <td class="py-2.5 pr-2">
+                        <input type="checkbox" data-sel-email="${escapeHtml(u.email)}" class="row-select-chk rounded border-slate-300 text-navy-800 cursor-pointer" ${isChecked ? 'checked' : ''} />
+                      </td>
+                      <td class="py-2.5 pr-3">
+                        <div class="font-semibold text-navy-900 text-xs sm:text-sm flex items-center gap-1.5 flex-wrap">
+                          <span>${escapeHtml(u.name)}</span>
+                          ${u.isAdmin ? '<span class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-amber-100 text-amber-800">Admin</span>' : ''}
+                        </div>
+                        <div class="text-[11px] text-slate-500">${escapeHtml(u.email)}</div>
+                      </td>
+                      <td class="py-2.5 px-2">
+                        <input
+                          type="text"
+                          list="npcc-rank-list"
+                          value="${escapeHtml(u.rank || '')}"
+                          data-inline-rank="${escapeHtml(u.email)}"
+                          class="inline-rank-input w-20 border border-slate-200 hover:border-slate-300 focus:border-navy-700 rounded-md px-2 py-1 text-xs font-semibold text-navy-900 bg-white focus:outline-none"
+                          title="Edit rank and press Enter or click outside to save"
+                        />
+                      </td>
+                      <td class="py-2.5 px-2">
+                        <select
+                          data-inline-squad="${escapeHtml(u.email)}"
+                          class="inline-squad-select border border-slate-200 hover:border-slate-300 focus:border-navy-700 rounded-md px-1.5 py-1 text-xs font-medium text-slate-700 bg-white focus:outline-none cursor-pointer"
+                        >
+                          ${SQUAD_LIST.map(sq => `<option value="${sq}" ${(u.level || 'N/A') === sq ? 'selected' : ''}>${sq}</option>`).join('')}
+                        </select>
+                      </td>
+                      <td class="py-2.5 px-2 whitespace-nowrap">
+                        <span class="inline-block text-[11px] font-semibold px-2 py-0.5 rounded-full bg-slate-100 text-navy-800">${escapeHtml(u.role)}</span>
+                      </td>
+                      <td class="py-2.5 px-2 whitespace-nowrap text-xs text-slate-600">
+                        ${bdayLabel ? escapeHtml(bdayLabel) : '<span class="text-slate-300">—</span>'}
+                      </td>
+                      <td class="py-2.5 pl-2 text-right whitespace-nowrap space-x-2">
+                        <button data-edit-email="${escapeHtml(u.email)}" class="edit-user-btn text-xs text-navy-700 hover:underline font-medium">Edit</button>
+                        ${isSelf
+                          ? '<span class="text-xs text-slate-400 italic">You</span>'
+                          : `<button data-remove="${escapeHtml(u.email)}" class="remove-btn text-xs text-red-600 hover:underline font-medium">Remove</button>`
+                        }
+                      </td>
+                    </tr>
+                  `;
+                }).join('')}
+              </tbody>
+            </table>
+          </div>
         </div>
       </div>
     </div>
   `;
 
+  // Toast close
+  const toastClose = document.getElementById('toast-close');
+  if (toastClose) {
+    toastClose.addEventListener('click', () => {
+      statusToast = '';
+      document.getElementById('admin-toast')?.classList.add('hidden');
+    });
+  }
+
+  // Roster Search
+  const searchEl = document.getElementById('roster-search');
+  searchEl.addEventListener('input', (e) => {
+    rosterSearch = e.target.value;
+    const pos = e.target.selectionStart;
+    renderAdminPanel(container);
+    const nextInput = document.getElementById('roster-search');
+    nextInput?.focus();
+    nextInput?.setSelectionRange(pos, pos);
+  });
+
+  // Squad Filter Pills
+  container.querySelectorAll('.sq-filter-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      rosterSquadFilter = btn.dataset.sqFilter;
+      renderAdminPanel(container);
+    });
+  });
+
+  // Select All Visible
+  document.getElementById('select-all-visible').addEventListener('change', (e) => {
+    if (e.target.checked) {
+      filtered.forEach(u => selectedEmails.add(u.email));
+    } else {
+      filtered.forEach(u => selectedEmails.delete(u.email));
+    }
+    renderAdminPanel(container);
+  });
+
+  // Row Checkboxes
+  container.querySelectorAll('.row-select-chk').forEach(chk => {
+    chk.addEventListener('change', (e) => {
+      if (e.target.checked) selectedEmails.add(chk.dataset.selEmail);
+      else selectedEmails.delete(chk.dataset.selEmail);
+      renderAdminPanel(container);
+    });
+  });
+
+  // Clear Selection
+  document.getElementById('clear-selection-btn')?.addEventListener('click', () => {
+    selectedEmails.clear();
+    renderAdminPanel(container);
+  });
+
+  // Inline Rank Auto-Save
+  container.querySelectorAll('.inline-rank-input').forEach(input => {
+    input.addEventListener('change', async () => {
+      const email = input.dataset.inlineRank;
+      const newRank = input.value.trim();
+      if (!newRank) return;
+      await updateDoc(doc(db, 'users', email), {
+        rank: newRank,
+        updatedAt: serverTimestamp()
+      });
+      showToast(`Updated rank for ${email} to ${newRank}.`, container);
+    });
+  });
+
+  // Inline Squad Auto-Save
+  container.querySelectorAll('.inline-squad-select').forEach(sel => {
+    sel.addEventListener('change', async () => {
+      const email = sel.dataset.inlineSquad;
+      const newSquad = sel.value;
+      await updateDoc(doc(db, 'users', email), {
+        level: newSquad,
+        updatedAt: serverTimestamp()
+      });
+      showToast(`Moved ${email} to ${newSquad}.`, container);
+    });
+  });
+
+  // Bulk Update Selected (Batch Write)
+  document.getElementById('apply-bulk-update-btn')?.addEventListener('click', async () => {
+    const newRank = document.getElementById('bulk-rank').value.trim();
+    const newSquad = document.getElementById('bulk-squad').value;
+    const newRole = document.getElementById('bulk-role').value;
+
+    if (!newRank && !newSquad && !newRole) {
+      alert('Choose at least one field to update (Rank, Squad, or Role).');
+      return;
+    }
+
+    const targets = Array.from(selectedEmails);
+    const changes = [
+      newRank ? `Rank → ${newRank}` : null,
+      newSquad ? `Squad → ${newSquad}` : null,
+      newRole ? `Role → ${newRole}` : null
+    ].filter(Boolean).join(', ');
+
+    if (!confirm(`Apply (${changes}) to ${targets.length} selected member(s)?`)) return;
+
+    const batch = writeBatch(db);
+    targets.forEach(email => {
+      const payload = { updatedAt: serverTimestamp() };
+      if (newRank) payload.rank = newRank;
+      if (newSquad) payload.level = newSquad;
+      if (newRole) payload.role = newRole;
+      batch.update(doc(db, 'users', email), payload);
+    });
+    await batch.commit();
+    selectedEmails.clear();
+    showToast(`Updated ${targets.length} member(s): ${changes}.`, container);
+  });
+
+  // Bulk Remove Selected (never deletes self)
+  document.getElementById('bulk-remove-btn')?.addEventListener('click', async () => {
+    const targets = Array.from(selectedEmails).filter(em => em !== state.currentUserProfile.email);
+    if (targets.length === 0) {
+      alert('You cannot remove your own account.');
+      return;
+    }
+    if (!confirm(`Permanently remove ${targets.length} member(s) from the portal?`)) return;
+
+    const batch = writeBatch(db);
+    targets.forEach(email => batch.delete(doc(db, 'users', email)));
+    await batch.commit();
+    selectedEmails.clear();
+    showToast(`Removed ${targets.length} member(s) from the roster.`, container);
+  });
+
+  // Annual Squad Rollover (Admin Only, explicit confirmation)
+  document.getElementById('run-rollover-btn')?.addEventListener('click', async () => {
+    const upgradeCL = document.getElementById('rollover-upgrade-cl').checked;
+    const sec4Action = document.getElementById('rollover-sec4-action').value;
+
+    const totalAffected = sec1Count + sec2Count + sec3Count + sec4Count;
+    if (totalAffected === 0) {
+      alert('No members in Sec 1–4 to roll over.');
+      return;
+    }
+
+    const sec4Summary = sec4Action === 'remove'
+      ? `• Sec 4 (${sec4Count}): REMOVED from portal`
+      : `• Sec 4 (${sec4Count}): Flagged as "Graduated"`;
+
+    const typed = prompt(
+      `ANNUAL SQUAD ROLLOVER PREVIEW:\n` +
+      `• Sec 1 → Sec 2: ${sec1Count}\n` +
+      `• Sec 2 → Sec 3${upgradeCL ? ' (Cadet → CL)' : ''}: ${sec2Count}\n` +
+      `• Sec 3 → Sec 4: ${sec3Count}\n` +
+      `${sec4Summary}\n\n` +
+      `Type ROLLOVER to confirm:`
+    );
+    if (typed !== 'ROLLOVER') return;
+
+    const batch = writeBatch(db);
+    state.allUsers.forEach(u => {
+      if (u.level === 'Sec 4') {
+        if (sec4Action === 'remove' && u.email !== state.currentUserProfile.email) {
+          batch.delete(doc(db, 'users', u.email));
+        } else {
+          batch.update(doc(db, 'users', u.email), { level: 'Graduated', updatedAt: serverTimestamp() });
+        }
+      } else if (u.level === 'Sec 3') {
+        batch.update(doc(db, 'users', u.email), { level: 'Sec 4', updatedAt: serverTimestamp() });
+      } else if (u.level === 'Sec 2') {
+        const updatePayload = { level: 'Sec 3', updatedAt: serverTimestamp() };
+        if (upgradeCL && u.role === 'Cadet') updatePayload.role = 'CL';
+        batch.update(doc(db, 'users', u.email), updatePayload);
+      } else if (u.level === 'Sec 1') {
+        batch.update(doc(db, 'users', u.email), { level: 'Sec 2', updatedAt: serverTimestamp() });
+      }
+    });
+
+    await batch.commit();
+    selectedEmails.clear();
+    showToast(`Annual squad rollover completed for ${totalAffected} member(s).`, container);
+  });
+
+  // Single Add / Edit Member Form
   const form = document.getElementById('add-user-form');
   const resetBtn = document.getElementById('admin-form-reset');
 
@@ -194,6 +555,7 @@ export function renderAdminPanel(container) {
       updatedAt: serverTimestamp()
     }, { merge: true });
     clearForm();
+    showToast(`Saved ${email}.`, container);
   });
 
   // One-click Edit button
@@ -219,11 +581,14 @@ export function renderAdminPanel(container) {
     });
   });
 
+  // Single Remove button
   container.querySelectorAll('.remove-btn').forEach(btn => {
     btn.addEventListener('click', async () => {
       const target = btn.dataset.remove;
       if (confirm(`Remove ${target} from the portal?`)) {
+        selectedEmails.delete(target);
         await deleteDoc(doc(db, 'users', target));
+        showToast(`Removed ${target}.`, container);
       }
     });
   });
@@ -260,9 +625,7 @@ export function renderAdminPanel(container) {
       count++;
     }
 
-    const st = document.getElementById('bulk-status');
-    st.textContent = `Imported ${count} member(s) successfully.`;
-    st.classList.remove('hidden');
     document.getElementById('bulk-csv').value = '';
+    showToast(`Imported ${count} member(s) successfully.`, container);
   });
 }
