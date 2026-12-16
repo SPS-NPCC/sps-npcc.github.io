@@ -1,5 +1,5 @@
 import { doc, addDoc, updateDoc, deleteDoc, collection, arrayUnion, serverTimestamp } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
-import { db, state, escapeHtml, isPastDate, renderCountdownBadge, openPreviewModal, getDomainLabel, formatDate } from "./core.js";
+import { db, state, escapeHtml, isPastDate, renderCountdownBadge, openPreviewModal, getDomainLabel, formatDate, showConfirm } from "./core.js";
 
 const UTN_CHECKLIST = [
   { key: 'attire_timings', label: 'Attire & reporting timings accurate' },
@@ -369,7 +369,7 @@ function renderSubmitUTN(container) {
 
   container.querySelectorAll('.cl-del-utn-btn').forEach(btn => {
     btn.addEventListener('click', async () => {
-      if (confirm('Delete this draft Unit Training Notice?')) {
+      if (await showConfirm('Delete this draft Unit Training Notice?', { title: 'Delete Draft UTN', confirmText: 'Delete', danger: true })) {
         await deleteDoc(doc(db, 'trainingNotices', btn.dataset.clDelUtn));
       }
     });
@@ -548,7 +548,7 @@ function renderSubmitLessonPlans(container) {
 
   container.querySelectorAll('.cl-del-lp-btn').forEach(btn => {
     btn.addEventListener('click', async () => {
-      if (confirm('Delete this draft lesson plan?')) {
+      if (await showConfirm('Delete this draft lesson plan?', { title: 'Delete Draft Lesson Plan', confirmText: 'Delete', danger: true })) {
         await deleteDoc(doc(db, 'lessonPlans', btn.dataset.clDelLp));
       }
     });
@@ -750,7 +750,7 @@ function renderExternalLinksVetting(container) {
 
   container.querySelectorAll('.del-link-btn').forEach(btn => {
     btn.addEventListener('click', async () => {
-      if (confirm('Delete this resource permanently?')) {
+      if (await showConfirm('Delete this resource permanently?', { title: 'Delete External Link', confirmText: 'Delete', danger: true })) {
         await deleteDoc(doc(db, 'resources', btn.dataset.delLink));
       }
     });
@@ -958,7 +958,7 @@ function renderUTNVetting(container) {
 
   container.querySelectorAll('.del-utn-btn').forEach(btn => {
     btn.addEventListener('click', async () => {
-      if (confirm('Delete this Unit Training Notice?')) {
+      if (await showConfirm('Delete this Unit Training Notice?', { title: 'Delete UTN', confirmText: 'Delete', danger: true })) {
         await deleteDoc(doc(db, 'trainingNotices', btn.dataset.delUtn));
       }
     });
@@ -1121,7 +1121,7 @@ function renderLessonPlanVetting(container) {
 
   container.querySelectorAll('.del-lp-btn').forEach(btn => {
     btn.addEventListener('click', async () => {
-      if (confirm('Delete this lesson plan submission?')) {
+      if (await showConfirm('Delete this lesson plan submission?', { title: 'Delete Lesson Plan', confirmText: 'Delete', danger: true })) {
         await deleteDoc(doc(db, 'lessonPlans', btn.dataset.delLp));
       }
     });

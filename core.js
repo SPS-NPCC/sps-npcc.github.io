@@ -815,3 +815,138 @@ export const TROPHY_PRESETS = [
   { title: 'Deadshot', icon: '🎯' },
   { title: 'Hard Skills Master', icon: '🪢' }
 ];
+
+
+// ==========================================
+// STYLED IN-APP DIALOG MODALS (REPLACES NATIVE ALERT / CONFIRM / PROMPT)
+// ==========================================
+function ensureDialogModal() {
+  let el = document.getElementById('sps-dialog-modal');
+  if (el) return el;
+
+  el = document.createElement('div');
+  el.id = 'sps-dialog-modal';
+  el.className = 'hidden fixed inset-0 bg-navy-900/70 backdrop-blur-xs z-[60] flex items-center justify-center p-4';
+  el.innerHTML = `
+    <div class="bg-white rounded-2xl shadow-2xl max-w-md w-full overflow-hidden border border-slate-200 animate-fade-in">
+      <div class="bg-navy-900 text-white px-5 py-3.5 flex items-center justify-between gap-3">
+        <div class="flex items-center gap-2.5 min-w-0">
+          <div class="w-6 h-6 bg-gold-400 text-navy-900 rounded-md flex items-center justify-center font-extrabold text-[10px] shrink-0">SPS</div>
+          <h3 id="dlg-title" class="font-bold text-sm truncate">Confirm</h3>
+        </div>
+        <button type="button" id="dlg-x-btn" class="text-slate-300 hover:text-white text-xs px-1.5 py-0.5 rounded transition">✕</button>
+      </div>
+      <div class="p-5 space-y-4">
+        <p id="dlg-message" class="text-sm text-slate-700 whitespace-pre-line leading-relaxed"></p>
+        <div id="dlg-input-wrap" class="hidden">
+          <input id="dlg-input" type="text" class="w-full border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm text-navy-900 focus:outline-none focus:border-navy-700 focus:ring-2 focus:ring-navy-700/15" />
+        </div>
+        <div class="flex items-center justify-end gap-2 pt-1">
+          <button type="button" id="dlg-cancel-btn" class="px-4 py-2 rounded-xl text-xs font-semibold text-slate-600 bg-slate-100 hover:bg-slate-200 transition">Cancel</button>
+          <button type="button" id="dlg-ok-btn" class="px-4 py-2 rounded-xl text-xs font-bold text-white bg-navy-800 hover:bg-navy-700 transition">Confirm</button>
+        </div>
+      </div>
+    </div>
+  `;
+  document.body.appendChild(el);
+  return el;
+}
+
+function openDialog({ mode, title, message, confirmText, cancelText, danger, defaultValue, placeholder, inputType }) {
+  return new Promise((resolve) => {
+    const overlay = ensureDialogModal();
+    const titleEl = document.getElementById('dlg-title');
+    const msgEl = document.getElementById('dlg-message');
+    const inputWrap = document.getElementById('dlg-input-wrap');
+    const inputEl = document.getElementById('dlg-input');
+    const cancelBtn = document.getElementById('dlg-cancel-btn');
+    const okBtn = document.getElementById('dlg-ok-btn');
+    const xBtn = document.getElementById('dlg-x-btn');
+
+    titleEl.textContent = title || (mode === 'alert' ? 'Notice' : mode === 'prompt' ? 'Enter Details' : 'Confirm Action');
+    msgEl.textContent = message || '';
+
+    if (mode === 'prompt') {
+      inputWrap.classList.remove('hidden');
+      inputEl.type = inputType || 'text';
+      if (inputType === 'number') inputEl.step = '0.01';
+      else inputEl.removeAttribute('step');
+      inputEl.value = defaultValue ?? '';
+      inputEl.placeholder = placeholder || '';
+    } else {
+      inputWrap.classList.add('hidden');
+    }
+
+    if (mode === 'alert') {
+      cancelBtn.classList.add('hidden');
+    } else {
+      cancelBtn.classList.remove('hidden');
+      cancelBtn.textContent = cancelText || 'Cancel';
+    }
+
+    okBtn.textContent = confirmText || (mode === 'alert' ? 'OK' : 'Confirm');
+    okBtn.className = danger
+      ? 'px-4 py-2 rounded-xl text-xs font-bold text-white bg-red-600 hover:bg-red-700 transition shadow-sm'
+      : 'px-4 py-2 rounded-xl text-xs font-bold text-white bg-navy-800 hover:bg-navy-700 transition shadow-sm';
+
+    overlay.classList.remove('hidden');
+
+    const finish = (result) => {
+      overlay.classList.add('hidden');
+      document.removeEventListener('keydown', onKeyDown);
+      overlay.removeEventListener('click', onBackdrop);
+      okBtn.onclick = null;
+      cancelBtn.onclick = null;
+      xBtn.onclick = null;
+      resolve(result);
+    };
+
+    const onConfirm = () => {
+      if (mode === 'prompt') finish(inputEl.value);
+      else if (mode === 'confirm') finish(true);
+      else finish(undefined);
+    };
+
+    const onCancel = () => {
+      if (mode === 'prompt') finish(null);
+      else if (mode === 'confirm') finish(false);
+      else finish(undefined);
+    };
+
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') { e.preventDefault(); onCancel(); }
+      else if (e.key === 'Enter') { e.preventDefault(); onConfirm(); }
+    };
+
+    const onBackdrop = (e) => {
+      if (e.target === overlay) onCancel();
+    };
+
+    okBtn.onclick = onConfirm;
+    cancelBtn.onclick = onCancel;
+    xBtn.onclick = onCancel;
+    document.addEventListener('keydown', onKeyDown);
+    overlay.addEventListener('click', onBackdrop);
+
+    setTimeout(() => {
+      if (mode === 'prompt') {
+        inputEl.focus();
+        if (inputEl.type === 'text' || inputEl.type === 'number') inputEl.select();
+      } else {
+        okBtn.focus();
+      }
+    }, 10);
+  });
+}
+
+export function showConfirm(message, opts = {}) {
+  return openDialog({ mode: 'confirm', message, ...opts });
+}
+
+export function showAlert(message, opts = {}) {
+  return openDialog({ mode: 'alert', message, ...opts });
+}
+
+export function showPrompt(message, opts = {}) {
+  return openDialog({ mode: 'prompt', message, ...opts });
+}

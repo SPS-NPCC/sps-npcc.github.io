@@ -1,5 +1,5 @@
 import { doc, setDoc, updateDoc, deleteDoc, writeBatch, serverTimestamp } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
-import { db, state, escapeHtml, parseBirthdayToMMDD, formatBirthdayMMDD, profileIdFromEmail } from "./core.js";
+import { db, state, escapeHtml, parseBirthdayToMMDD, formatBirthdayMMDD, profileIdFromEmail, showConfirm, showAlert, showPrompt } from "./core.js";
 
 const MONTHS = [
   { val: '01', label: 'Jan' }, { val: '02', label: 'Feb' }, { val: '03', label: 'Mar' },
@@ -447,7 +447,7 @@ export function renderAdminPanel(container) {
     const newRole = document.getElementById('bulk-role').value;
 
     if (!newRank && !newSquad && !newRole) {
-      alert('Choose at least one field to update (Rank, Squad, or Role).');
+      await showAlert('Choose at least one field to update (Rank, Squad, or Role).', { title: 'Nothing to Update' });
       return;
     }
 
@@ -458,7 +458,7 @@ export function renderAdminPanel(container) {
       newRole ? `Role → ${newRole}` : null
     ].filter(Boolean).join(', ');
 
-    if (!confirm(`Apply (${changes}) to ${targets.length} selected member(s)?`)) return;
+    if (!(await showConfirm(`Apply (${changes}) to ${targets.length} selected member(s)?`, { title: 'Confirm Bulk Update', confirmText: 'Apply Update' }))) return;
 
     const batch = writeBatch(db);
     targets.forEach(email => {
@@ -478,10 +478,10 @@ export function renderAdminPanel(container) {
   document.getElementById('bulk-remove-btn')?.addEventListener('click', async () => {
     const targets = Array.from(selectedEmails).filter(em => em !== state.currentUserProfile.email);
     if (targets.length === 0) {
-      alert('You cannot remove your own account.');
+      await showAlert('You cannot remove your own account.', { title: 'Action Blocked' });
       return;
     }
-    if (!confirm(`Permanently remove ${targets.length} member(s) from the portal?`)) return;
+    if (!(await showConfirm(`Permanently remove ${targets.length} member(s) from the portal?`, { title: 'Remove Members', confirmText: 'Remove', danger: true }))) return;
 
     const batch = writeBatch(db);
     targets.forEach(email => {
@@ -500,7 +500,7 @@ export function renderAdminPanel(container) {
 
     const totalAffected = sec1Count + sec2Count + sec3Count + sec4Count;
     if (totalAffected === 0) {
-      alert('No members in Sec 1–4 to roll over.');
+      await showAlert('No members in Sec 1–4 to roll over.', { title: 'Rollover Unavailable' });
       return;
     }
 
@@ -508,13 +508,13 @@ export function renderAdminPanel(container) {
       ? `• Sec 4 (${sec4Count}): REMOVED from portal`
       : `• Sec 4 (${sec4Count}): Flagged as "Graduated"`;
 
-    const typed = prompt(
-      `ANNUAL SQUAD ROLLOVER PREVIEW:\n` +
+    const typed = await showPrompt(
       `• Sec 1 → Sec 2: ${sec1Count}\n` +
       `• Sec 2 → Sec 3${upgradeCL ? ' (Cadet → CL)' : ''}: ${sec2Count}\n` +
       `• Sec 3 → Sec 4: ${sec3Count}\n` +
       `${sec4Summary}\n\n` +
-      `Type ROLLOVER to confirm:`
+      `Type ROLLOVER below to confirm:`,
+      { title: 'Annual Squad Rollover', placeholder: 'Type ROLLOVER', confirmText: 'Run Rollover', danger: true }
     );
     if (typed !== 'ROLLOVER') return;
 
@@ -623,7 +623,7 @@ export function renderAdminPanel(container) {
   container.querySelectorAll('.remove-btn').forEach(btn => {
     btn.addEventListener('click', async () => {
       const target = btn.dataset.remove;
-      if (confirm(`Remove ${target} from the portal?`)) {
+      if (await showConfirm(`Remove ${target} from the portal?`, { title: 'Remove Member', confirmText: 'Remove', danger: true })) {
         selectedEmails.delete(target);
         await deleteDoc(doc(db, 'users', target));
         await deleteDoc(doc(db, 'cadetProfiles', profileIdFromEmail(target)));

@@ -1,5 +1,5 @@
 import { doc, addDoc, updateDoc, deleteDoc, collection, serverTimestamp } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
-import { db, state, escapeHtml, isPastDate, openPreviewModal, isUserAssignedToHq } from "./core.js";
+import { db, state, escapeHtml, isPastDate, openPreviewModal, isUserAssignedToHq, showConfirm } from "./core.js";
 
 const SQUAD_OPTIONS = ['All Unit', 'Sec 1', 'Sec 2', 'Sec 3', 'Sec 4', 'CL', 'CI'];
 
@@ -335,7 +335,7 @@ export function renderScheduleAndHq(container) {
 
   container.querySelectorAll('.del-hq-btn').forEach(btn => {
     btn.addEventListener('click', async () => {
-      if (confirm('Delete this HQ activity?')) {
+      if (await showConfirm('Delete this HQ activity?', { title: 'Delete HQ Activity', confirmText: 'Delete', danger: true })) {
         if (state.editingHqId === btn.dataset.delHq) state.editingHqId = null;
         await deleteDoc(doc(db, 'hqActivities', btn.dataset.delHq));
       }

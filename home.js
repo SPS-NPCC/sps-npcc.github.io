@@ -2,7 +2,8 @@ import { doc, setDoc, addDoc, updateDoc, deleteDoc, collection, arrayUnion, writ
 import {
   db, state, escapeHtml, todayISO, daysUntil, isPastDate, formatDate,
   getUpcomingBirthdays, getPendingActionItemsForRole, isTaskAssignedToUser,
-  navigateTo, profileIdFromEmail, BADGE_CATALOG, TROPHY_PRESETS
+  navigateTo, profileIdFromEmail, BADGE_CATALOG, TROPHY_PRESETS,
+  showConfirm, showAlert, showPrompt
 } from "./core.js";
 
 let awardPanelOpen = false;
@@ -687,13 +688,13 @@ function bindHomeEvents(container, ctx) {
 
   // Edit Milestone Countdown (TO/HO/CI)
   document.getElementById('edit-milestone-btn')?.addEventListener('click', async () => {
-    const title = prompt('Enter next unit milestone (leave blank to auto-show next HQ Activity):', state.unitHome?.milestoneTitle || '');
+    const title = await showPrompt('Enter next unit milestone (leave blank to auto-show next HQ Activity):', { title: 'Next Unit Milestone', defaultValue: state.unitHome?.milestoneTitle || '', placeholder: 'e.g. Annual Camp 2026', confirmText: 'Next' });
     if (title === null) return;
     if (!title.trim()) {
       await setDoc(doc(db, 'settings', 'unitHome'), { milestoneTitle: '', milestoneDate: '', updatedAt: serverTimestamp() }, { merge: true });
       return;
     }
-    const date = prompt('Enter milestone date (YYYY-MM-DD):', state.unitHome?.milestoneDate || todayISO());
+    const date = await showPrompt('Select the milestone date:', { title: 'Milestone Date', defaultValue: state.unitHome?.milestoneDate || todayISO(), inputType: 'date', confirmText: 'Save Milestone' });
     if (date === null) return;
     await setDoc(doc(db, 'settings', 'unitHome'), {
       milestoneTitle: title.trim(),
@@ -756,7 +757,7 @@ function bindHomeEvents(container, ctx) {
   // Remove Custom Trophy (TO/HO/CI)
   container.querySelectorAll('.rm-trophy-btn').forEach(btn => {
     btn.addEventListener('click', async () => {
-      if (!confirm('Remove this trophy from the cadet\'s profile?')) return;
+      if (!(await showConfirm("Remove this trophy from the cadet's profile?", { title: 'Remove Trophy', confirmText: 'Remove', danger: true }))) return;
       const prof = state.allProfiles.find(x => x.id === btn.dataset.rmTrophyProf);
       if (!prof) return;
       const updated = (prof.trophies || []).filter(t => t.id !== btn.dataset.rmTrophyId);
@@ -829,7 +830,7 @@ function bindHomeEvents(container, ctx) {
       e.preventDefault();
       const recipientIds = Array.from(container.querySelectorAll('.aw-rec-chk:checked')).map(c => c.value);
       if (recipientIds.length === 0) {
-        alert('Select at least one Cadet or Cadet Leader.');
+        await showAlert('Select at least one Cadet or Cadet Leader.', { title: 'No Recipients Selected' });
         return;
       }
 
@@ -903,7 +904,7 @@ function bindHomeEvents(container, ctx) {
 
   container.querySelectorAll('.del-shout-btn').forEach(btn => {
     btn.addEventListener('click', async () => {
-      if (confirm('Remove this shoutout?')) {
+      if (await showConfirm('Remove this shoutout from the Unit Hub?', { title: 'Remove Shoutout', confirmText: 'Remove', danger: true })) {
         await deleteDoc(doc(db, 'shoutouts', btn.dataset.delShout));
       }
     });
@@ -933,7 +934,7 @@ function bindHomeEvents(container, ctx) {
       .filter(Boolean)
       .slice(0, 6);
     if (options.length < 2) {
-      alert('Enter at least 2 options separated by commas.');
+      await showAlert('Enter at least 2 options separated by commas.', { title: 'Invalid Poll Options' });
       return;
     }
     await setDoc(doc(db, 'settings', 'unitHome'), {
@@ -949,7 +950,7 @@ function bindHomeEvents(container, ctx) {
   });
 
   document.getElementById('poll-clear-btn')?.addEventListener('click', async () => {
-    if (confirm('Close the current unit poll?')) {
+    if (await showConfirm('Close the current unit poll?', { title: 'Close Poll', confirmText: 'Close Poll', danger: true })) {
       await setDoc(doc(db, 'settings', 'unitHome'), {
         poll: null,
         updatedAt: serverTimestamp()

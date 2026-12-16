@@ -1,5 +1,5 @@
 import { doc, addDoc, updateDoc, deleteDoc, collection, arrayUnion, serverTimestamp } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
-import { db, state, escapeHtml, formatDate, openPreviewModal, isGoogleDriveUrl, getDomainLabel, navigateTo } from "./core.js";
+import { db, state, escapeHtml, formatDate, openPreviewModal, isGoogleDriveUrl, getDomainLabel, navigateTo, showConfirm, showAlert } from "./core.js";
 
 // ==========================================
 // HARD SKILLS HUB (DRIVE AUTO-APPROVED; CL EXTERNAL LINKS REQUIRE CI+ VETTING)
@@ -220,7 +220,7 @@ export function renderHardSkillsHub(container) {
       });
       addForm.reset();
       if (needsVetting) {
-        alert('External link submitted! A CI or Officer will vet and approve it before it appears to cadets.');
+        await showAlert('External link submitted! A CI or Officer will vet and approve it before it appears to cadets.', { title: 'Submitted for Vetting' });
       }
     });
   }
@@ -234,7 +234,7 @@ export function renderHardSkillsHub(container) {
 
   container.querySelectorAll('.del-res-btn').forEach(btn => {
     btn.addEventListener('click', async () => {
-      if (confirm('Delete this material from the Hard Skills Hub?')) {
+      if (await showConfirm('Delete this material from the Hard Skills Hub?', { title: 'Delete Material', confirmText: 'Delete', danger: true })) {
         await deleteDoc(doc(db, 'resources', btn.dataset.delRes));
       }
     });
@@ -367,7 +367,7 @@ export function renderReflectionBoard(container) {
 
   container.querySelectorAll('.del-ref-btn').forEach(btn => {
     btn.addEventListener('click', async () => {
-      if (confirm('Delete this reflection post?')) {
+      if (await showConfirm('Delete this reflection post?', { title: 'Delete Reflection', confirmText: 'Delete', danger: true })) {
         await deleteDoc(doc(db, 'reflections', btn.dataset.delRef));
       }
     });

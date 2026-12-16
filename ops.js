@@ -1,5 +1,5 @@
 import { doc, setDoc, addDoc, updateDoc, deleteDoc, collection, serverTimestamp } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
-import { db, state, escapeHtml, formatSGD, downloadCSV, todayISO, renderCountdownBadge, getPendingActionItemsForRole, getOversightItemsForCommand, isTaskAssignedToUser, navigateTo } from "./core.js";
+import { db, state, escapeHtml, formatSGD, downloadCSV, todayISO, renderCountdownBadge, getPendingActionItemsForRole, getOversightItemsForCommand, isTaskAssignedToUser, navigateTo, showConfirm, showAlert, showPrompt } from "./core.js";
 
 // ==========================================
 // COMBINED ADMIN & OPS HUB (TO / HO)
@@ -240,7 +240,7 @@ function renderAttendanceTracker(container) {
   container.querySelectorAll('.del-sess-btn').forEach(btn => {
     btn.addEventListener('click', async (e) => {
       e.stopPropagation();
-      if (confirm('Delete this training attendance session?')) {
+      if (await showConfirm('Delete this training attendance session?', { title: 'Delete Roll Call', confirmText: 'Delete', danger: true })) {
         await deleteDoc(doc(db, 'attendance', btn.dataset.delSess));
       }
     });
@@ -442,10 +442,10 @@ function renderBudgetTracker(container) {
   `;
 
   document.getElementById('edit-alloc-btn').addEventListener('click', async () => {
-    const val = prompt('Enter Annual Unit Budget Allocation (in S$):', String(allocation));
+    const val = await showPrompt('Enter Annual Unit Budget Allocation (in S$):', { title: 'Annual Budget Allocation', defaultValue: String(allocation), inputType: 'number', confirmText: 'Save Budget' });
     if (val === null) return;
     const parsed = parseFloat(val);
-    if (isNaN(parsed) || parsed < 0) { alert('Please enter a valid number.'); return; }
+    if (isNaN(parsed) || parsed < 0) { await showAlert('Please enter a valid number.', { title: 'Invalid Amount' }); return; }
     await setDoc(doc(db, 'settings', 'unitBudget'), {
       annualAllocation: parsed,
       academicYear: String(new Date().getFullYear()),
@@ -485,7 +485,7 @@ function renderBudgetTracker(container) {
 
   container.querySelectorAll('.del-budget-btn').forEach(btn => {
     btn.addEventListener('click', async () => {
-      if (confirm('Delete this budget entry?')) {
+      if (await showConfirm('Delete this budget entry?', { title: 'Delete Expense', confirmText: 'Delete', danger: true })) {
         await deleteDoc(doc(db, 'budgetItems', btn.dataset.delBudget));
       }
     });
@@ -800,7 +800,7 @@ export function renderTaskManager(container) {
 
   container.querySelectorAll('.del-task-btn').forEach(btn => {
     btn.addEventListener('click', async () => {
-      if (confirm('Delete this task?')) {
+      if (await showConfirm('Delete this task?', { title: 'Delete Task', confirmText: 'Delete', danger: true })) {
         await deleteDoc(doc(db, 'tasks', btn.dataset.delTask));
       }
     });
