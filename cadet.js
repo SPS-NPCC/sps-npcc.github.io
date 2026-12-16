@@ -1,10 +1,11 @@
 import { doc, addDoc, updateDoc, deleteDoc, collection, arrayUnion, serverTimestamp } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
-import { db, state, escapeHtml, formatDate, openPreviewModal } from "./core.js";
+import { db, state, escapeHtml, formatDate, openPreviewModal, isGoogleDriveUrl, getDomainLabel, navigateTo } from "./core.js";
 
 // ==========================================
-// HARD SKILLS HUB (GOOGLE DRIVE)
+// HARD SKILLS HUB (DRIVE AUTO-APPROVED; CL EXTERNAL LINKS REQUIRE CI+ VETTING)
 // ==========================================
 export function renderHardSkillsHub(container) {
+  const isOfficerOrCI = ['TO', 'HO', 'CI'].includes(state.activeRoleView);
   const canCurate = ['TO', 'HO', 'CI', 'CL'].includes(state.activeRoleView);
   const categories = ['All', 'Drills', 'Knots', 'Lashing'];
   const catBadgeColors = {
@@ -13,7 +14,19 @@ export function renderHardSkillsHub(container) {
     Lashing: 'bg-amber-100 text-amber-800'
   };
 
-  const filtered = state.allResources.filter(r => {
+  const pendingExternalCount = state.allResources.filter(r => r.status === 'Pending Vetting').length;
+
+  // Visibility filter: Cadets ONLY see Approved (or legacy resources without status)
+  const visibleResources = state.allResources.filter(r => {
+    const st = r.status || 'Approved';
+    if (state.activeRoleView === 'Cadet') return st === 'Approved';
+    if (state.activeRoleView === 'CL') {
+      return st === 'Approved' || r.addedByEmail === state.currentUserProfile.email;
+    }
+    return true; // TO, HO, CI see all
+  });
+
+  const filtered = visibleResources.filter(r => {
     const matchCat = state.skillFilter === 'All' || r.category === state.skillFilter;
     const q = state.skillSearch.trim().toLowerCase();
     const matchText = !q ||
@@ -50,10 +63,21 @@ export function renderHardSkillsHub(container) {
         </div>
       </div>
 
+      ${isOfficerOrCI && pendingExternalCount > 0 ? `
+        <div class="bg-amber-50 border border-amber-300 rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
+          <div class="text-xs text-amber-900">
+            <strong>${pendingExternalCount} external link${pendingExternalCount > 1 ? 's' : ''} awaiting CI/Officer vetting</strong> before appearing on the Cadets' Hard Skills Hub.
+          </div>
+          <button id="jump-vet-links" class="bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold px-3.5 py-1.5 rounded-lg transition">
+            Review in Vetting Queue →
+          </button>
+        </div>
+      ` : ''}
+
       ${canCurate ? `
       <details class="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
         <summary class="px-6 py-4 cursor-pointer font-bold text-sm text-navy-900 flex items-center justify-between hover:bg-slate-50">
-          <span>➕ Add New Hard Skill Material (Google Drive / YouTube)</span>
+          <span>➕ Add New Hard Skill Material (Google Drive / YouTube / Website)</span>
           <span class="text-xs font-normal text-slate-400">TO / HO / CI / CL</span>
         </summary>
         <form id="add-resource-form" class="px-6 pb-6 pt-2 border-t border-slate-100 grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -70,8 +94,15 @@ export function renderHardSkillsHub(container) {
             </select>
           </div>
           <div class="md:col-span-2">
-            <label class="block text-xs font-semibold text-slate-700 mb-1">Google Drive Link (File or Folder) or YouTube URL</label>
-            <input type="url" id="res-url" required placeholder="https://drive.google.com/file/d/..." class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-navy-700" />
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Link (Google Drive, YouTube, or External Website)</label>
+            <input type="url" id="res-url" required placeholder="https://drive.google.com/file/d/... or https://www.youtube.com/..." class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-navy-700" />
+            ${state.activeRoleView === 'CL' ? `
+              <p class="text-[11px] text-amber-700 mt-1">
+                <strong>Note for CLs:</strong> Google Drive links publish immediately. YouTube or external websites (e.g. animatedknots.com) will be sent to your CIs/Officers for vetting before cadets can see them.
+              </p>
+            ` : `
+              <p class="text-[11px] text-slate-400 mt-1">Links added by CIs, HOs, and TOs publish immediately to cadets.</p>
+            `}
           </div>
           <div class="md:col-span-2">
             <label class="block text-xs font-semibold text-slate-700 mb-1">Short Notes / Key Takeaways (Optional)</label>
@@ -79,7 +110,7 @@ export function renderHardSkillsHub(container) {
           </div>
           <div class="md:col-span-2">
             <button type="submit" class="bg-navy-800 hover:bg-navy-700 text-white text-sm font-semibold px-6 py-2.5 rounded-lg transition">
-              Publish to Hard Skills Hub
+              ${state.activeRoleView === 'CL' ? 'Submit Material' : 'Publish to Hard Skills Hub'}
             </button>
           </div>
         </form>
@@ -92,36 +123,62 @@ export function renderHardSkillsHub(container) {
         </div>
       ` : `
         <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-          ${filtered.map(r => `
-            <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-5 flex flex-col justify-between hover:shadow-md transition">
-              <div>
-                <div class="flex items-center justify-between gap-2 mb-2">
-                  <span class="text-[11px] font-bold px-2.5 py-0.5 rounded-full ${catBadgeColors[r.category] || 'bg-slate-100 text-slate-700'}">
-                    ${r.category === 'Drills' ? 'Drills Knowledge' : escapeHtml(r.category)}
-                  </span>
-                  <span class="text-[11px] text-slate-400">${formatDate(r.createdAt)}</span>
+          ${filtered.map(r => {
+            const st = r.status || 'Approved';
+            const isDrive = isGoogleDriveUrl(r.url);
+            const canDelete = isOfficerOrCI || (state.activeRoleView === 'CL' && r.addedByEmail === state.currentUserProfile.email);
+            return `
+              <div class="bg-white rounded-2xl shadow-sm border ${
+                st === 'Pending Vetting' ? 'border-amber-300 bg-amber-50/30'
+                : st === 'Rejected' ? 'border-red-300 bg-red-50/30'
+                : 'border-slate-200'
+              } p-5 flex flex-col justify-between hover:shadow-md transition">
+                <div>
+                  <div class="flex items-center justify-between gap-2 mb-2 flex-wrap">
+                    <div class="flex items-center gap-1.5 flex-wrap">
+                      <span class="text-[11px] font-bold px-2.5 py-0.5 rounded-full ${catBadgeColors[r.category] || 'bg-slate-100 text-slate-700'}">
+                        ${r.category === 'Drills' ? 'Drills Knowledge' : escapeHtml(r.category)}
+                      </span>
+                      ${st === 'Pending Vetting' ? `<span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-200 text-amber-900">Pending CI Vetting</span>` : ''}
+                      ${st === 'Rejected' ? `<span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-red-200 text-red-900">Rejected</span>` : ''}
+                    </div>
+                    <span class="text-[11px] text-slate-400">${formatDate(r.createdAt)}</span>
+                  </div>
+                  <h3 class="font-bold text-navy-900 text-base leading-snug">${escapeHtml(r.title)}</h3>
+                  <p class="text-[11px] text-slate-400 mt-0.5">${isDrive ? 'Google Drive' : escapeHtml(getDomainLabel(r.url))}</p>
+                  ${r.description ? `<p class="text-xs text-slate-600 mt-1.5 leading-relaxed">${escapeHtml(r.description)}</p>` : ''}
+                  ${r.vettingNote && st !== 'Approved' ? `
+                    <p class="text-xs text-red-700 bg-red-50 border border-red-200 rounded-lg p-2 mt-2">
+                      <strong>Vetting Note (${escapeHtml(r.vettedBy || 'CI')}):</strong> ${escapeHtml(r.vettingNote)}
+                    </p>
+                  ` : ''}
                 </div>
-                <h3 class="font-bold text-navy-900 text-base leading-snug">${escapeHtml(r.title)}</h3>
-                ${r.description ? `<p class="text-xs text-slate-600 mt-1.5 leading-relaxed">${escapeHtml(r.description)}</p>` : ''}
-              </div>
 
-              <div class="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between gap-2">
-                <div class="flex items-center gap-2">
-                  <button data-preview-id="${r.id}" class="preview-res-btn bg-navy-800 hover:bg-navy-700 text-white text-xs font-semibold px-3.5 py-1.5 rounded-lg transition">
-                    View Inside Portal
-                  </button>
-                  <a href="${escapeHtml(r.url)}" target="_blank" rel="noopener noreferrer" class="text-xs text-slate-500 hover:text-navy-800 font-medium px-2 py-1">
-                    Drive ↗
-                  </a>
+                <div class="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between gap-2">
+                  <div class="flex items-center gap-2">
+                    <button data-preview-id="${r.id}" class="preview-res-btn bg-navy-800 hover:bg-navy-700 text-white text-xs font-semibold px-3.5 py-1.5 rounded-lg transition">
+                      Preview
+                    </button>
+                    <a href="${escapeHtml(r.url)}" target="_blank" rel="noopener noreferrer" class="text-xs text-slate-500 hover:text-navy-800 font-medium px-2 py-1">
+                      Open ↗
+                    </a>
+                  </div>
+                  ${canDelete ? `<button data-del-res="${r.id}" class="del-res-btn text-xs text-red-500 hover:text-red-700 font-medium">Delete</button>` : ''}
                 </div>
-                ${canCurate ? `<button data-del-res="${r.id}" class="del-res-btn text-xs text-red-500 hover:text-red-700 font-medium">Delete</button>` : ''}
               </div>
-            </div>
-          `).join('')}
+            `;
+          }).join('')}
         </div>
       `}
     </div>
   `;
+
+  const jumpBtn = document.getElementById('jump-vet-links');
+  if (jumpBtn) {
+    jumpBtn.addEventListener('click', () => {
+      navigateTo('vetting', { subTab: 'links', filterValue: 'Pending Vetting' });
+    });
+  }
 
   container.querySelectorAll('.cat-pill').forEach(btn => {
     btn.addEventListener('click', () => {
@@ -144,16 +201,27 @@ export function renderHardSkillsHub(container) {
   if (addForm) {
     addForm.addEventListener('submit', async (e) => {
       e.preventDefault();
+      const url = document.getElementById('res-url').value.trim();
+      const isDrive = isGoogleDriveUrl(url);
+      const needsVetting = state.activeRoleView === 'CL' && !isDrive;
+
       await addDoc(collection(db, 'resources'), {
         title: document.getElementById('res-title').value.trim(),
         category: document.getElementById('res-category').value,
-        url: document.getElementById('res-url').value.trim(),
+        url,
+        isExternal: !isDrive,
+        status: needsVetting ? 'Pending Vetting' : 'Approved',
+        vettingNote: '',
+        vettedBy: needsVetting ? '' : `${state.currentUserProfile.rank} ${state.currentUserProfile.name}`,
         description: document.getElementById('res-desc').value.trim(),
         addedByEmail: state.currentUserProfile.email,
         addedByName: `${state.currentUserProfile.rank} ${state.currentUserProfile.name}`,
         createdAt: serverTimestamp()
       });
       addForm.reset();
+      if (needsVetting) {
+        alert('External link submitted! A CI or Officer will vet and approve it before it appears to cadets.');
+      }
     });
   }
 
@@ -190,11 +258,11 @@ export function renderReflectionBoard(container) {
     <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
       <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-6 h-fit">
         <h2 class="text-lg font-bold text-navy-900">Share a Reflection</h2>
-        <p class="text-xs text-slate-500 mt-0.5 mb-4">Write what you learned from today's training, challenges faced, or goals for next parade.</p>
+        <p class="text-xs text-slate-500 mt-0.5 mb-4">Write what you learned from today's training, challenges faced, or goals for next training.</p>
         <form id="reflection-form" class="space-y-3">
           <div>
             <label class="block text-xs font-semibold text-slate-700 mb-1">Training Session / Topic</label>
-            <input type="text" id="ref-topic" required placeholder="e.g. Friday Parade — Foot Drills & Knots" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-navy-700" />
+            <input type="text" id="ref-topic" required placeholder="e.g. Friday Training — Foot Drills & Knots" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-navy-700" />
           </div>
           <div>
             <label class="block text-xs font-semibold text-slate-700 mb-1">Your Reflection</label>

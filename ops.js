@@ -1,22 +1,24 @@
 import { doc, setDoc, addDoc, updateDoc, deleteDoc, collection, serverTimestamp } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
-import { db, state, escapeHtml, formatSGD, downloadCSV, todayISO } from "./core.js";
+import { db, state, escapeHtml, formatSGD, downloadCSV, todayISO, renderCountdownBadge, getPendingActionItemsForRole, navigateTo } from "./core.js";
 
 // ==========================================
 // COMBINED ADMIN & OPS HUB (TO / HO)
 // ==========================================
 export function renderOpsHub(container) {
+  const myActionCount = getPendingActionItemsForRole(state.activeRoleView, state.currentUserProfile?.email).length;
+
   container.innerHTML = `
     <div class="space-y-5">
       <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-4 flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 class="text-lg font-bold text-navy-900">Unit Admin & Operations</h2>
-          <p class="text-xs text-slate-500">Attendance roll call, annual budget ledger, and leadership task tracking.</p>
+          <p class="text-xs text-slate-500">Training attendance roll call, annual budget ledger, and task tracking.</p>
         </div>
         <div class="inline-flex bg-slate-100 p-1 rounded-xl">
           ${[
             { id: 'attendance', label: 'Attendance' },
             { id: 'budget', label: 'Budget' },
-            { id: 'tasks', label: 'Task Manager' }
+            { id: 'tasks', label: `Task Manager${myActionCount > 0 ? ` (${myActionCount})` : ''}` }
           ].map(tab => `
             <button data-ops="${tab.id}" class="ops-toggle px-3.5 py-1.5 rounded-lg text-xs font-bold transition ${
               state.opsSubTab === tab.id ? 'bg-navy-900 text-gold-400 shadow-sm' : 'text-slate-600 hover:text-navy-900'
@@ -90,15 +92,15 @@ function renderAttendanceTracker(container) {
     <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
       <div class="space-y-4">
         <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-5">
-          <h3 class="text-base font-bold text-navy-900">New Parade Roll Call</h3>
+          <h3 class="text-base font-bold text-navy-900">New Training Roll Call</h3>
           <form id="att-session-form" class="space-y-3 mt-3">
             <div>
-              <label class="block text-xs font-semibold text-slate-700 mb-1">Parade Date</label>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Training Date</label>
               <input type="date" id="att-date" required value="${todayISO()}" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-navy-700" />
             </div>
             <div>
               <label class="block text-xs font-semibold text-slate-700 mb-1">Session Name</label>
-              <input type="text" id="att-title" required placeholder="e.g. Friday Parade #4" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-navy-700" />
+              <input type="text" id="att-title" required placeholder="e.g. Friday Training #4" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-navy-700" />
             </div>
             <button type="submit" class="w-full bg-navy-800 hover:bg-navy-700 text-white font-semibold text-sm py-2 rounded-lg transition">
               + Create Session
@@ -134,7 +136,7 @@ function renderAttendanceTracker(container) {
       <div class="lg:col-span-2 bg-white rounded-2xl shadow-sm border border-slate-200 p-6">
         ${!currentSession ? `
           <div class="text-center py-12">
-            <p class="text-sm font-semibold text-slate-600">Select or create a parade session on the left to start taking attendance.</p>
+            <p class="text-sm font-semibold text-slate-600">Select or create a training session on the left to start taking attendance.</p>
           </div>
         ` : `
           <div class="flex flex-wrap items-start justify-between gap-4 pb-4 border-b border-slate-200">
@@ -238,7 +240,7 @@ function renderAttendanceTracker(container) {
   container.querySelectorAll('.del-sess-btn').forEach(btn => {
     btn.addEventListener('click', async (e) => {
       e.stopPropagation();
-      if (confirm('Delete this parade attendance session?')) {
+      if (confirm('Delete this training attendance session?')) {
         await deleteDoc(doc(db, 'attendance', btn.dataset.delSess));
       }
     });
@@ -499,11 +501,14 @@ function renderBudgetTracker(container) {
 }
 
 // ==========================================
-// TASK MANAGER (TO & HO ASSIGN; CI & CL UPDATE)
+// TASK MANAGER (LIVE AUTO-VETTING TASKS + ASSIGNED UNIT TASKS)
 // ==========================================
 export function renderTaskManager(container) {
   const isCommand = ['TO', 'HO'].includes(state.activeRoleView);
   const assignableUsers = state.allUsers.filter(u => ['CI', 'CL'].includes(u.role));
+
+  // Auto-generated Vetting & Approval Action Tasks for the current stakeholder
+  const autoVettingTasks = getPendingActionItemsForRole(state.activeRoleView, state.currentUserProfile?.email);
 
   const visibleTasks = state.allTasks.filter(t => {
     let matchesAudience = true;
@@ -531,94 +536,141 @@ export function renderTaskManager(container) {
   };
 
   container.innerHTML = `
-    <div class="grid grid-cols-1 ${isCommand ? 'lg:grid-cols-3' : ''} gap-6">
-      ${isCommand ? `
-      <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-6 h-fit">
-        <h3 class="text-base font-bold text-navy-900">Assign New Task</h3>
-        <form id="task-form" class="space-y-3 mt-3">
+    <div class="space-y-6">
+      <!-- AUTO-GENERATED VETTING & APPROVAL TASKS FOR CURRENT STAKEHOLDER -->
+      <div class="bg-white rounded-2xl shadow-sm border ${autoVettingTasks.length > 0 ? 'border-amber-300' : 'border-slate-200'} p-5 space-y-3">
+        <div class="flex items-center justify-between gap-2 flex-wrap">
           <div>
-            <label class="block text-xs font-semibold text-slate-700 mb-1">Task Title</label>
-            <input type="text" id="t-title" required placeholder="e.g. Finalize Sec 1 Campcraft Slides" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-navy-700" />
-          </div>
-          <div>
-            <label class="block text-xs font-semibold text-slate-700 mb-1">Assign To</label>
-            <select id="t-assignee" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-navy-700">
-              <option value="ALL_CI">All Cadet Inspectors (CIs)</option>
-              <option value="ALL_CL">All Cadet Leaders (CLs)</option>
-              <option value="ALL_LEADERS">All CIs & CLs</option>
-              ${assignableUsers.map(u => `
-                <option value="${escapeHtml(u.email)}">${escapeHtml(u.rank)} ${escapeHtml(u.name)} (${escapeHtml(u.role)})</option>
-              `).join('')}
-            </select>
-          </div>
-          <div class="grid grid-cols-2 gap-3">
-            <div>
-              <label class="block text-xs font-semibold text-slate-700 mb-1">Due Date</label>
-              <input type="date" id="t-due" required class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-navy-700" />
-            </div>
-            <div>
-              <label class="block text-xs font-semibold text-slate-700 mb-1">Priority</label>
-              <select id="t-priority" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-navy-700">
-                <option value="Normal">Normal</option>
-                <option value="High">High</option>
-                <option value="Low">Low</option>
-              </select>
-            </div>
-          </div>
-          <div>
-            <label class="block text-xs font-semibold text-slate-700 mb-1">Details / Instructions</label>
-            <textarea id="t-desc" rows="3" placeholder="Key deliverables or notes..." class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-navy-700"></textarea>
-          </div>
-          <button type="submit" class="w-full bg-navy-800 hover:bg-navy-700 text-white font-semibold text-sm py-2.5 rounded-lg transition">
-            Assign Task
-          </button>
-        </form>
-      </div>
-      ` : ''}
-
-      <div class="${isCommand ? 'lg:col-span-2' : ''} space-y-4">
-        <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-5 flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h3 class="text-base font-bold text-navy-900">${isCommand ? 'Unit Task Board' : 'My Assigned Tasks'} (${visibleTasks.length})</h3>
-          </div>
-          <div class="flex gap-1.5 flex-wrap">
-            ${['Active', 'Done', 'All'].map(st => `
-              <button data-tfilter="${st}" class="tfilter-btn px-3 py-1 rounded-full text-xs font-semibold transition ${
-                state.taskFilter === st ? 'bg-navy-900 text-gold-400' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-              }">${st === 'Done' ? 'Completed Archive' : st}</button>
-            `).join('')}
+            <h3 class="text-base font-bold text-navy-900">Vetting & Approval Tasks (${autoVettingTasks.length})</h3>
+            <p class="text-xs text-slate-500">Auto-synced action items for your role (${escapeHtml(state.activeRoleView)}). Clears automatically once completed.</p>
           </div>
         </div>
 
-        ${visibleTasks.length === 0 ? `
-          <div class="bg-white rounded-2xl border border-dashed border-slate-300 p-10 text-center">
-            <p class="text-sm font-semibold text-slate-600">No tasks in this view.</p>
+        ${autoVettingTasks.length === 0 ? `
+          <div class="bg-emerald-50/70 border border-emerald-200 rounded-xl p-4 text-center">
+            <p class="text-xs font-semibold text-emerald-800">All caught up! No pending vetting or approval tasks for you right now.</p>
           </div>
-        ` : visibleTasks.map(t => `
-          <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-            <div class="space-y-1.5">
-              <div class="flex items-center gap-2 flex-wrap">
-                <span class="text-[11px] font-bold px-2.5 py-0.5 rounded-full ${priorityStyles[t.priority] || priorityStyles.Normal}">${escapeHtml(t.priority || 'Normal')}</span>
-                <span class="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-navy-900/5 text-navy-800">To: ${escapeHtml(t.assignedToLabel || t.assignedTo)}</span>
-                ${t.dueDate ? `<span class="text-[11px] text-slate-500">Due: <strong>${escapeHtml(t.dueDate)}</strong></span>` : ''}
+        ` : `
+          <div class="space-y-2.5">
+            ${autoVettingTasks.map((act, idx) => `
+              <div class="bg-amber-50/50 border border-amber-200/80 rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div class="space-y-1">
+                  <div class="flex items-center gap-2 flex-wrap">
+                    <span class="text-[10px] font-bold uppercase px-2 py-0.5 rounded bg-navy-900 text-gold-400">${escapeHtml(act.type)}</span>
+                    ${act.date ? renderCountdownBadge(act.date, act.status) : `<span class="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-amber-100 text-amber-900">Action Required</span>`}
+                  </div>
+                  <h4 class="font-bold text-navy-900 text-sm">${escapeHtml(act.title)}</h4>
+                  <p class="text-xs text-slate-600">${escapeHtml(act.meta)}</p>
+                </div>
+                <button data-act-idx="${idx}" class="auto-act-btn bg-navy-800 hover:bg-navy-700 text-white text-xs font-semibold px-4 py-2 rounded-lg transition shrink-0">
+                  ${escapeHtml(act.btnLabel)}
+                </button>
               </div>
-              <h4 class="font-bold text-navy-900 text-base ${t.status === 'Done' ? 'line-through text-slate-400' : ''}">${escapeHtml(t.title)}</h4>
-              ${t.description ? `<p class="text-xs text-slate-600 whitespace-pre-line">${escapeHtml(t.description)}</p>` : ''}
-            </div>
+            `).join('')}
+          </div>
+        `}
+      </div>
 
-            <div class="flex items-center gap-2 shrink-0">
-              <select data-task-id="${t.id}" class="task-status-select text-xs font-semibold rounded-lg px-2.5 py-1.5 border border-slate-300 cursor-pointer ${statusStyles[t.status] || statusStyles['To Do']}">
-                <option value="To Do" ${t.status === 'To Do' ? 'selected' : ''}>To Do</option>
-                <option value="In Progress" ${t.status === 'In Progress' ? 'selected' : ''}>In Progress</option>
-                <option value="Done" ${t.status === 'Done' ? 'selected' : ''}>Done</option>
+      <!-- ASSIGNED UNIT TASKS -->
+      <div class="grid grid-cols-1 ${isCommand ? 'lg:grid-cols-3' : ''} gap-6">
+        ${isCommand ? `
+        <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-6 h-fit">
+          <h3 class="text-base font-bold text-navy-900">Assign New Task</h3>
+          <form id="task-form" class="space-y-3 mt-3">
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Task Title</label>
+              <input type="text" id="t-title" required placeholder="e.g. Finalize Sec 1 Campcraft Slides" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-navy-700" />
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Assign To</label>
+              <select id="t-assignee" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-navy-700">
+                <option value="ALL_CI">All Cadet Inspectors (CIs)</option>
+                <option value="ALL_CL">All Cadet Leaders (CLs)</option>
+                <option value="ALL_LEADERS">All CIs & CLs</option>
+                ${assignableUsers.map(u => `
+                  <option value="${escapeHtml(u.email)}">${escapeHtml(u.rank)} ${escapeHtml(u.name)} (${escapeHtml(u.role)})</option>
+                `).join('')}
               </select>
-              ${isCommand ? `<button data-del-task="${t.id}" class="del-task-btn text-xs text-red-500 hover:underline px-2">Delete</button>` : ''}
+            </div>
+            <div class="grid grid-cols-2 gap-3">
+              <div>
+                <label class="block text-xs font-semibold text-slate-700 mb-1">Due Date</label>
+                <input type="date" id="t-due" required class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-navy-700" />
+              </div>
+              <div>
+                <label class="block text-xs font-semibold text-slate-700 mb-1">Priority</label>
+                <select id="t-priority" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-navy-700">
+                  <option value="Normal">Normal</option>
+                  <option value="High">High</option>
+                  <option value="Low">Low</option>
+                </select>
+              </div>
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Details / Instructions</label>
+              <textarea id="t-desc" rows="3" placeholder="Key deliverables or notes..." class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-navy-700"></textarea>
+            </div>
+            <button type="submit" class="w-full bg-navy-800 hover:bg-navy-700 text-white font-semibold text-sm py-2.5 rounded-lg transition">
+              Assign Task
+            </button>
+          </form>
+        </div>
+        ` : ''}
+
+        <div class="${isCommand ? 'lg:col-span-2' : ''} space-y-4">
+          <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-5 flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h3 class="text-base font-bold text-navy-900">${isCommand ? 'Assigned Unit Tasks' : 'My Assigned Tasks'} (${visibleTasks.length})</h3>
+            </div>
+            <div class="flex gap-1.5 flex-wrap">
+              ${['Active', 'Done', 'All'].map(st => `
+                <button data-tfilter="${st}" class="tfilter-btn px-3 py-1 rounded-full text-xs font-semibold transition ${
+                  state.taskFilter === st ? 'bg-navy-900 text-gold-400' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                }">${st === 'Done' ? 'Completed Archive' : st}</button>
+              `).join('')}
             </div>
           </div>
-        `).join('')}
+
+          ${visibleTasks.length === 0 ? `
+            <div class="bg-white rounded-2xl border border-dashed border-slate-300 p-10 text-center">
+              <p class="text-sm font-semibold text-slate-600">No assigned tasks in this view.</p>
+            </div>
+          ` : visibleTasks.map(t => `
+            <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div class="space-y-1.5">
+                <div class="flex items-center gap-2 flex-wrap">
+                  <span class="text-[11px] font-bold px-2.5 py-0.5 rounded-full ${priorityStyles[t.priority] || priorityStyles.Normal}">${escapeHtml(t.priority || 'Normal')}</span>
+                  <span class="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-navy-900/5 text-navy-800">To: ${escapeHtml(t.assignedToLabel || t.assignedTo)}</span>
+                  ${t.dueDate ? `<span class="text-[11px] text-slate-500">Due: <strong>${escapeHtml(t.dueDate)}</strong></span>` : ''}
+                </div>
+                <h4 class="font-bold text-navy-900 text-base ${t.status === 'Done' ? 'line-through text-slate-400' : ''}">${escapeHtml(t.title)}</h4>
+                ${t.description ? `<p class="text-xs text-slate-600 whitespace-pre-line">${escapeHtml(t.description)}</p>` : ''}
+              </div>
+
+              <div class="flex items-center gap-2 shrink-0">
+                <select data-task-id="${t.id}" class="task-status-select text-xs font-semibold rounded-lg px-2.5 py-1.5 border border-slate-300 cursor-pointer ${statusStyles[t.status] || statusStyles['To Do']}">
+                  <option value="To Do" ${t.status === 'To Do' ? 'selected' : ''}>To Do</option>
+                  <option value="In Progress" ${t.status === 'In Progress' ? 'selected' : ''}>In Progress</option>
+                  <option value="Done" ${t.status === 'Done' ? 'selected' : ''}>Done</option>
+                </select>
+                ${isCommand ? `<button data-del-task="${t.id}" class="del-task-btn text-xs text-red-500 hover:underline px-2">Delete</button>` : ''}
+              </div>
+            </div>
+          `).join('')}
+        </div>
       </div>
     </div>
   `;
+
+  // Bind auto-generated vetting task jump buttons
+  container.querySelectorAll('.auto-act-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const act = autoVettingTasks[Number(btn.dataset.actIdx)];
+      if (act) {
+        navigateTo(act.targetTab, { subTab: act.subTab, filterValue: act.filterValue });
+      }
+    });
+  });
 
   container.querySelectorAll('.tfilter-btn').forEach(btn => {
     btn.addEventListener('click', () => {

@@ -1,7 +1,7 @@
 import { signInWithPopup, signOut, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-auth.js";
 import { doc, getDoc, setDoc, collection, getDocs, onSnapshot, query, orderBy, serverTimestamp } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
 
-import { auth, db, provider, state, ROLE_TABS, escapeHtml, formatSGD, getMillis, todayISO } from "./core.js";
+import { auth, db, provider, state, ROLE_TABS, escapeHtml, formatSGD, getMillis, todayISO, getPendingActionItemsForRole } from "./core.js";
 import { renderSubmissionsHub, renderVettingHub } from "./vetting.js";
 import { renderScheduleAndHq } from "./schedule.js";
 import { renderOpsHub, renderTaskManager } from "./ops.js";
@@ -25,6 +25,31 @@ function clearListeners() {
   unsubscribes.forEach(fn => fn());
   unsubscribes = [];
 }
+
+// Cross-module navigation handler (e.g. clicking a vetting task jumps straight to the right tab)
+window.addEventListener('portal-navigate', (e) => {
+  const { tab, subTab, filterValue, opsSubTab } = e.detail || {};
+  if (!tab) return;
+  state.activeTab = tab;
+  if (tab === 'vetting' && subTab) {
+    state.vettingSubTab = subTab;
+    state.vettingArchive = false;
+    if (filterValue) {
+      if (subTab === 'utn') state.utnFilter = filterValue;
+      if (subTab === 'lp') state.lpFilter = filterValue;
+      if (subTab === 'links') state.linkFilter = filterValue;
+    }
+  }
+  if (tab === 'submissions' && subTab) {
+    state.submissionSubTab = subTab;
+    state.submissionArchive = false;
+  }
+  if (tab === 'ops' && opsSubTab) {
+    state.opsSubTab = opsSubTab;
+  }
+  renderNavAndContent();
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+});
 
 // Auth Buttons
 document.getElementById('google-login-btn').addEventListener('click', async () => {
@@ -124,7 +149,8 @@ function startRealtimeListeners() {
   unsubscribes.push(
     onSnapshot(query(collection(db, 'resources'), orderBy('createdAt', 'desc')), (snap) => {
       state.allResources = snap.docs.map(d => ({ id: d.id, ...d.data() }));
-      if (state.activeTab === 'hardskills') renderContent();
+      renderNavTabs();
+      if (['hardskills', 'vetting', 'tasks', 'ops', 'overview'].includes(state.activeTab)) renderContent();
     }, onErr('resources'))
   );
 
@@ -140,7 +166,8 @@ function startRealtimeListeners() {
       state.allLessonPlans = snap.docs
         .map(d => ({ id: d.id, ...d.data() }))
         .sort((a, b) => getMillis(b.updatedAt || b.createdAt) - getMillis(a.updatedAt || a.createdAt));
-      if (['submissions', 'vetting', 'overview'].includes(state.activeTab)) renderContent();
+      renderNavTabs();
+      if (['submissions', 'vetting', 'tasks', 'ops', 'overview'].includes(state.activeTab)) renderContent();
     }, onErr('lessonPlans'))
   );
 
@@ -149,7 +176,8 @@ function startRealtimeListeners() {
       state.allTrainingNotices = snap.docs
         .map(d => ({ id: d.id, ...d.data() }))
         .sort((a, b) => (b.trainingDate || '').localeCompare(a.trainingDate || ''));
-      if (['submissions', 'vetting', 'schedule', 'overview'].includes(state.activeTab)) renderContent();
+      renderNavTabs();
+      if (['submissions', 'vetting', 'schedule', 'tasks', 'ops', 'overview'].includes(state.activeTab)) renderContent();
     }, onErr('trainingNotices'))
   );
 
@@ -158,6 +186,7 @@ function startRealtimeListeners() {
       state.allTasks = snap.docs
         .map(d => ({ id: d.id, ...d.data() }))
         .sort((a, b) => getMillis(b.createdAt) - getMillis(a.createdAt));
+      renderNavTabs();
       if (['tasks', 'ops', 'overview'].includes(state.activeTab)) renderContent();
     }, onErr('tasks'))
   );
@@ -171,7 +200,6 @@ function startRealtimeListeners() {
     }, onErr('hqActivities'))
   );
 
-  // Command-only collections (matches role-locked Firestore rules)
   if (isCommand) {
     unsubscribes.push(
       onSnapshot(collection(db, 'attendance'), (snap) => {
@@ -225,16 +253,40 @@ export function getVisibleTabs() {
   return tabs;
 }
 
-export function renderNavAndContent() {
+function getTabBadgeCount(tabId) {
+  const actions = getPendingActionItemsForRole(state.activeRoleView, state.currentUserProfile?.email);
+  if (tabId === 'vetting') return actions.filter(a => a.targetTab === 'vetting').length;
+  if (tabId === 'tasks') {
+    const manualOpen = state.allTasks.filter(t =>
+      t.status !== 'Done' && (
+        t.assignedTo === state.currentUserProfile?.email ||
+        t.assignedTo === `ALL_${state.activeRoleView}` ||
+        t.assignedTo === 'ALL_LEADERS'
+      )
+    ).length;
+    return actions.length + manualOpen;
+  }
+  if (tabId === 'submissions') return actions.filter(a => a.targetTab === 'submissions').length;
+  return 0;
+}
+
+export function renderNavTabs() {
   const navEl = document.getElementById('nav-tabs');
+  if (!navEl || !state.currentUserProfile) return;
   const tabs = getVisibleTabs();
-  navEl.innerHTML = tabs.map(t => `
-    <button data-tab="${t.id}" class="tab-btn whitespace-nowrap px-4 py-3 text-xs font-semibold border-b-2 transition ${
-      state.activeTab === t.id
-        ? 'border-gold-400 text-gold-400'
-        : 'border-transparent text-slate-300 hover:text-white'
-    }">${t.label}</button>
-  `).join('');
+  navEl.innerHTML = tabs.map(t => {
+    const badge = getTabBadgeCount(t.id);
+    return `
+      <button data-tab="${t.id}" class="tab-btn whitespace-nowrap px-4 py-3 text-xs font-semibold border-b-2 transition flex items-center gap-1.5 ${
+        state.activeTab === t.id
+          ? 'border-gold-400 text-gold-400'
+          : 'border-transparent text-slate-300 hover:text-white'
+      }">
+        <span>${t.label}</span>
+        ${badge > 0 ? `<span class="text-[10px] font-bold px-1.5 py-0.2 rounded-full bg-red-500 text-white">${badge}</span>` : ''}
+      </button>
+    `;
+  }).join('');
 
   navEl.querySelectorAll('.tab-btn').forEach(btn => {
     btn.addEventListener('click', () => {
@@ -242,7 +294,10 @@ export function renderNavAndContent() {
       renderNavAndContent();
     });
   });
+}
 
+export function renderNavAndContent() {
+  renderNavTabs();
   renderContent();
 }
 
@@ -267,7 +322,9 @@ function renderCommandOverview(container) {
   const pendingLPs = state.allLessonPlans.filter(lp => lp.status === 'Pending');
   const pendingUTNsForCI = state.allTrainingNotices.filter(n => n.status === 'Pending CI Vetting');
   const pendingUTNsForTO = state.allTrainingNotices.filter(n => n.status === 'Pending TO Approval');
+  const pendingLinks = state.allResources.filter(r => r.status === 'Pending Vetting');
   const openTasks = state.allTasks.filter(t => t.status !== 'Done');
+  const myActionItems = getPendingActionItemsForRole(state.activeRoleView, state.currentUserProfile?.email);
   const today = todayISO();
   const upcomingHq = state.allHqActivities.filter(a => (a.date || '') >= today).slice(0, 3);
   const recentReflections = state.allReflections.slice(0, 3);
@@ -278,9 +335,9 @@ function renderCommandOverview(container) {
     <div class="space-y-6">
       <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
         <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-5">
-          <p class="text-xs font-semibold text-slate-500 uppercase">UTNs Awaiting Action</p>
-          <p class="text-3xl font-extrabold text-amber-600 mt-1">${pendingUTNsForTO.length + pendingUTNsForCI.length}</p>
-          <p class="text-[11px] text-slate-400 mt-1">${pendingUTNsForTO.length} TO Approval • ${pendingUTNsForCI.length} CI Vet</p>
+          <p class="text-xs font-semibold text-slate-500 uppercase">Your Action Items</p>
+          <p class="text-3xl font-extrabold ${myActionItems.length > 0 ? 'text-red-600' : 'text-emerald-700'} mt-1">${myActionItems.length}</p>
+          <p class="text-[11px] text-slate-400 mt-1">${pendingUTNsForTO.length} TO • ${pendingUTNsForCI.length} CI • ${pendingLinks.length} Links</p>
         </div>
         <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-5">
           <p class="text-xs font-semibold text-slate-500 uppercase">Pending Lesson Plans</p>

@@ -39,19 +39,20 @@ export const state = {
   skillSearch: '',
   lpFilter: 'All',
   utnFilter: 'All',
-  vettingSubTab: 'utn',
+  linkFilter: 'Pending Vetting',
+  vettingSubTab: 'utn',     // 'utn' | 'lp' | 'links'
   vettingArchive: false,
-  submissionSubTab: 'utn',
+  submissionSubTab: 'utn',  // 'utn' | 'lp'
   submissionArchive: false,
   scheduleArchive: false,
-  opsSubTab: 'attendance', // 'attendance' | 'budget' | 'tasks'
-  taskFilter: 'Active',    // 'Active' | 'All' | 'To Do' | 'In Progress' | 'Done'
+  opsSubTab: 'attendance',  // 'attendance' | 'budget' | 'tasks'
+  taskFilter: 'Active',     // 'Active' | 'Done' | 'All'
   selectedAttendanceId: null,
   attendanceLevelFilter: 'All',
   budgetCatFilter: 'All'
 };
 
-// Tighter, Mobile-Friendly Navigation Tabs
+// Navigation Tabs
 const COMMAND_TABS = [
   { id: 'overview', label: 'Overview' },
   { id: 'vetting', label: 'Vetting & Approvals' },
@@ -84,6 +85,11 @@ export const ROLE_TABS = {
   ]
 };
 
+// Navigation helper (avoids circular imports between modules and app.js)
+export function navigateTo(tab, options = {}) {
+  window.dispatchEvent(new CustomEvent('portal-navigate', { detail: { tab, ...options } }));
+}
+
 // Utility Helpers
 export function escapeHtml(str = '') {
   return String(str)
@@ -101,6 +107,60 @@ export function todayISO() {
 export function isPastDate(dateStr) {
   if (!dateStr) return false;
   return dateStr < todayISO();
+}
+
+export function daysUntil(dateStr) {
+  if (!dateStr) return null;
+  const target = Date.parse(dateStr + 'T00:00:00Z');
+  const today = Date.parse(todayISO() + 'T00:00:00Z');
+  if (isNaN(target) || isNaN(today)) return null;
+  return Math.round((target - today) / 86400000);
+}
+
+// Countdown badge: <=1 day = Urgent (red), 2–6 days = Not Vetted/Completed (yellow), >=7 days = Upcoming (green)
+export function renderCountdownBadge(dateStr, status) {
+  const diff = daysUntil(dateStr);
+  if (diff === null) return '';
+
+  if (status === 'Approved') {
+    if (diff < 0) return `<span class="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-600">Past Training</span>`;
+    return `<span class="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">✓ Cleared (${diff === 0 ? 'Today' : `${diff}d`})</span>`;
+  }
+
+  if (diff <= 1) {
+    const label = diff < 0 ? 'Urgent • Overdue' : diff === 0 ? 'Urgent • Today' : 'Urgent • 1 day left';
+    return `<span class="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-red-600 text-white shadow-sm">${label}</span>`;
+  }
+
+  if (diff >= 2 && diff <= 6) {
+    const stateLabel = status === 'Revisions Needed'
+      ? 'Not Completed'
+      : status === 'Pending TO Approval'
+        ? 'Not Approved'
+        : 'Not Vetted';
+    return `<span class="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-900 border border-amber-300">${stateLabel} • ${diff}d left</span>`;
+  }
+
+  return `<span class="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800">Upcoming • ${diff}d left</span>`;
+}
+
+// Check if URL is a trusted Google Drive / Google Docs link
+export function isGoogleDriveUrl(rawUrl = '') {
+  try {
+    const parsed = new URL(rawUrl.trim());
+    const host = parsed.hostname.toLowerCase();
+    return host === 'drive.google.com' || host === 'docs.google.com';
+  } catch {
+    return false;
+  }
+}
+
+export function getDomainLabel(rawUrl = '') {
+  try {
+    return new URL(rawUrl.trim()).hostname.replace(/^www\./, '');
+  } catch {
+    return 'External Link';
+  }
 }
 
 export function formatDate(ts) {
@@ -150,10 +210,176 @@ export function getEmbedUrl(rawUrl) {
   const gDoc = url.match(/docs\.google\.com\/(document|presentation|spreadsheets)\/d\/([a-zA-Z0-9_-]+)/);
   if (gDoc) return `https://docs.google.com/${gDoc[1]}/d/${gDoc[2]}/preview`;
 
-  const yt = url.match(/(?:youtube\.com\/watch\?v=|youtu\.be\/)([a-zA-Z0-9_-]{11})/);
+  const yt = url.match(/(?:youtube\.com\/watch\?v=|youtu\.be\/|youtube\.com\/shorts\/)([a-zA-Z0-9_-]{11})/);
   if (yt) return `https://www.youtube.com/embed/${yt[1]}`;
 
   return url;
+}
+
+// Compute live auto-generated vetting/approval action items for any role
+export function getPendingActionItemsForRole(roleView, userEmail) {
+  const actions = [];
+
+  if (roleView === 'TO') {
+    state.allTrainingNotices
+      .filter(n => !isPastDate(n.trainingDate) && n.status === 'Pending TO Approval')
+      .forEach(n => actions.push({
+        type: 'UTN Approval',
+        title: `Approve UTN: ${n.title}`,
+        meta: `Training ${n.trainingDate} • Vetted by ${n.vettedBy || 'CI'}`,
+        date: n.trainingDate,
+        status: n.status,
+        targetTab: 'vetting',
+        subTab: 'utn',
+        filterValue: 'Pending TO Approval',
+        btnLabel: 'Review & Approve →'
+      }));
+
+    state.allResources
+      .filter(r => r.status === 'Pending Vetting')
+      .forEach(r => actions.push({
+        type: 'External Link Vetting',
+        title: `Vet External Link: ${r.title}`,
+        meta: `${r.category} • ${getDomainLabel(r.url)} • By ${r.addedByName || 'CL'}`,
+        date: null,
+        status: 'Pending Vetting',
+        targetTab: 'vetting',
+        subTab: 'links',
+        filterValue: 'Pending Vetting',
+        btnLabel: 'Vet Link →'
+      }));
+  }
+
+  if (roleView === 'HO') {
+    state.allTrainingNotices
+      .filter(n => !isPastDate(n.trainingDate) && n.status === 'Pending CI Vetting')
+      .forEach(n => actions.push({
+        type: 'UTN Vetting',
+        title: `Vet UTN: ${n.title}`,
+        meta: `Training ${n.trainingDate} • Submitted by ${n.submittedByName}`,
+        date: n.trainingDate,
+        status: n.status,
+        targetTab: 'vetting',
+        subTab: 'utn',
+        filterValue: 'Pending CI Vetting',
+        btnLabel: 'Vet UTN →'
+      }));
+
+    state.allLessonPlans
+      .filter(lp => !isPastDate(lp.trainingDate) && lp.status === 'Pending')
+      .forEach(lp => actions.push({
+        type: 'Lesson Plan Vetting',
+        title: `Vet Lesson Plan: ${lp.title}`,
+        meta: `${lp.squad} • Training ${lp.trainingDate} • By ${lp.submittedByName}`,
+        date: lp.trainingDate,
+        status: lp.status,
+        targetTab: 'vetting',
+        subTab: 'lp',
+        filterValue: 'Pending',
+        btnLabel: 'Vet Lesson Plan →'
+      }));
+
+    state.allResources
+      .filter(r => r.status === 'Pending Vetting')
+      .forEach(r => actions.push({
+        type: 'External Link Vetting',
+        title: `Vet External Link: ${r.title}`,
+        meta: `${r.category} • ${getDomainLabel(r.url)} • By ${r.addedByName || 'CL'}`,
+        date: null,
+        status: 'Pending Vetting',
+        targetTab: 'vetting',
+        subTab: 'links',
+        filterValue: 'Pending Vetting',
+        btnLabel: 'Vet Link →'
+      }));
+  }
+
+  if (roleView === 'CI') {
+    state.allTrainingNotices
+      .filter(n => !isPastDate(n.trainingDate) && n.status === 'Pending CI Vetting')
+      .forEach(n => actions.push({
+        type: 'UTN Vetting',
+        title: `Vet UTN: ${n.title}`,
+        meta: `Training ${n.trainingDate} • Submitted by ${n.submittedByName}`,
+        date: n.trainingDate,
+        status: n.status,
+        targetTab: 'vetting',
+        subTab: 'utn',
+        filterValue: 'Pending CI Vetting',
+        btnLabel: 'Vet UTN →'
+      }));
+
+    state.allLessonPlans
+      .filter(lp => !isPastDate(lp.trainingDate) && lp.status === 'Pending')
+      .forEach(lp => actions.push({
+        type: 'Lesson Plan Vetting',
+        title: `Vet Lesson Plan: ${lp.title}`,
+        meta: `${lp.squad} • Training ${lp.trainingDate} • By ${lp.submittedByName}`,
+        date: lp.trainingDate,
+        status: lp.status,
+        targetTab: 'vetting',
+        subTab: 'lp',
+        filterValue: 'Pending',
+        btnLabel: 'Vet Lesson Plan →'
+      }));
+
+    state.allResources
+      .filter(r => r.status === 'Pending Vetting')
+      .forEach(r => actions.push({
+        type: 'External Link Vetting',
+        title: `Vet External Link: ${r.title}`,
+        meta: `${r.category} • ${getDomainLabel(r.url)} • By ${r.addedByName || 'CL'}`,
+        date: null,
+        status: 'Pending Vetting',
+        targetTab: 'vetting',
+        subTab: 'links',
+        filterValue: 'Pending Vetting',
+        btnLabel: 'Vet Link →'
+      }));
+  }
+
+  if (roleView === 'CL') {
+    state.allTrainingNotices
+      .filter(n => !isPastDate(n.trainingDate) && n.status === 'Revisions Needed')
+      .forEach(n => actions.push({
+        type: 'UTN Revision',
+        title: `Revise UTN: ${n.title}`,
+        meta: `Training ${n.trainingDate} • Revisions requested`,
+        date: n.trainingDate,
+        status: n.status,
+        targetTab: 'submissions',
+        subTab: 'utn',
+        btnLabel: 'Revise & Resubmit →'
+      }));
+
+    state.allLessonPlans
+      .filter(lp => !isPastDate(lp.trainingDate) && lp.status === 'Revisions Needed')
+      .forEach(lp => actions.push({
+        type: 'Lesson Plan Revision',
+        title: `Revise Lesson Plan: ${lp.title}`,
+        meta: `${lp.squad} • Training ${lp.trainingDate} • Revisions requested`,
+        date: lp.trainingDate,
+        status: lp.status,
+        targetTab: 'submissions',
+        subTab: 'lp',
+        btnLabel: 'Revise & Resubmit →'
+      }));
+
+    state.allResources
+      .filter(r => r.status === 'Rejected' && (!userEmail || r.addedByEmail === userEmail))
+      .forEach(r => actions.push({
+        type: 'Hard Skills Link',
+        title: `Rejected Link: ${r.title}`,
+        meta: `${r.category} • ${r.vettingNote || 'Review feedback in Hard Skills Hub'}`,
+        date: null,
+        status: 'Rejected',
+        targetTab: 'hardskills',
+        btnLabel: 'Review in Hub →'
+      }));
+  }
+
+  // Sort by soonest date first (items without dates go at the end)
+  return actions.sort((a, b) => (a.date || '9999-12-31').localeCompare(b.date || '9999-12-31'));
 }
 
 // Preview Modal Controls

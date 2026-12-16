@@ -1,5 +1,5 @@
 import { doc, addDoc, updateDoc, deleteDoc, collection, arrayUnion, serverTimestamp } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
-import { db, state, escapeHtml, isPastDate, todayISO, openPreviewModal } from "./core.js";
+import { db, state, escapeHtml, isPastDate, renderCountdownBadge, openPreviewModal, getDomainLabel, formatDate } from "./core.js";
 
 // ==========================================
 // SHARED VETTING HELPERS
@@ -32,41 +32,6 @@ function formatTrainingHeader(dateStr) {
   return `Training — ${formatted}`;
 }
 
-function daysUntil(dateStr) {
-  if (!dateStr) return null;
-  const target = Date.parse(dateStr + 'T00:00:00Z');
-  const today = Date.parse(todayISO() + 'T00:00:00Z');
-  if (isNaN(target) || isNaN(today)) return null;
-  return Math.round((target - today) / 86400000);
-}
-
-// Countdown badge: <=1 day = Urgent (red), 2–6 days = Not Vetted/Completed (yellow), >=7 days = Upcoming (green)
-function renderCountdownBadge(dateStr, status) {
-  const diff = daysUntil(dateStr);
-  if (diff === null) return '';
-
-  if (status === 'Approved') {
-    if (diff < 0) return `<span class="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-600">Past Training</span>`;
-    return `<span class="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">✓ Cleared (${diff === 0 ? 'Today' : `${diff}d`})</span>`;
-  }
-
-  if (diff <= 1) {
-    const label = diff < 0 ? 'Urgent • Overdue' : diff === 0 ? 'Urgent • Today' : 'Urgent • 1 day left';
-    return `<span class="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-red-600 text-white shadow-sm">${label}</span>`;
-  }
-
-  if (diff >= 2 && diff <= 6) {
-    const stateLabel = status === 'Revisions Needed'
-      ? 'Not Completed'
-      : status === 'Pending TO Approval'
-        ? 'Not Approved'
-        : 'Not Vetted';
-    return `<span class="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-900 border border-amber-300">${stateLabel} • ${diff}d left</span>`;
-  }
-
-  return `<span class="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800">Upcoming • ${diff}d left</span>`;
-}
-
 function groupByTrainingDate(items, descending = false) {
   const map = new Map();
   items.forEach(item => {
@@ -80,7 +45,6 @@ function groupByTrainingDate(items, descending = false) {
   return keys.map(date => ({ date, items: map.get(date) }));
 }
 
-// 2-Stage Visual Progress Bar for UTNs: CL Submitted -> CI Vetted -> TO Approved
 function renderUTNStepper(item) {
   const st = item.status || 'Pending CI Vetting';
   const isRev = st === 'Revisions Needed';
@@ -98,7 +62,6 @@ function renderUTNStepper(item) {
   return `
     <div class="bg-slate-50 border border-slate-200 rounded-xl px-4 py-3">
       <div class="flex items-center justify-between gap-2">
-        <!-- Step 1: CL Submitted -->
         <div class="flex items-center gap-2 shrink-0">
           <span class="w-6 h-6 rounded-full border-2 flex items-center justify-center text-[11px] font-bold ${dotClass(step1Done && !isRev, false, isRev)}">
             ${isRev ? '!' : '✓'}
@@ -111,7 +74,6 @@ function renderUTNStepper(item) {
 
         <div class="flex-1 h-0.5 ${step2Done ? 'bg-emerald-500' : isRev ? 'bg-red-300' : 'bg-slate-300'}"></div>
 
-        <!-- Step 2: CI Vetted -->
         <div class="flex items-center gap-2 shrink-0">
           <span class="w-6 h-6 rounded-full border-2 flex items-center justify-center text-[11px] font-bold ${dotClass(step2Done, st === 'Pending CI Vetting', false)}">
             ${step2Done ? '✓' : '2'}
@@ -124,7 +86,6 @@ function renderUTNStepper(item) {
 
         <div class="flex-1 h-0.5 ${step3Done ? 'bg-emerald-500' : 'bg-slate-300'}"></div>
 
-        <!-- Step 3: TO Approved -->
         <div class="flex items-center gap-2 shrink-0">
           <span class="w-6 h-6 rounded-full border-2 flex items-center justify-center text-[11px] font-bold ${dotClass(step3Done, st === 'Pending TO Approval', false)}">
             ${step3Done ? '✓' : '3'}
@@ -139,29 +100,15 @@ function renderUTNStepper(item) {
   `;
 }
 
-// Timestamped Revision Thread (with backward compatibility for legacy feedback fields)
 function renderRevisionThread(item) {
   const history = Array.isArray(item.revisionHistory) ? [...item.revisionHistory] : [];
 
-  // Fallback for older items created before revisionHistory existed
   if (history.length === 0) {
     if (item.ciFeedback) {
-      history.push({
-        authorName: item.vettedBy || 'CI',
-        authorRole: 'CI',
-        action: 'Vetting Note',
-        text: item.ciFeedback,
-        dateLabel: ''
-      });
+      history.push({ authorName: item.vettedBy || 'CI', authorRole: 'CI', action: 'Vetting Note', text: item.ciFeedback, dateLabel: '' });
     }
     if (item.toFeedback) {
-      history.push({
-        authorName: item.approvedBy || 'TO',
-        authorRole: 'TO',
-        action: 'TO Note',
-        text: item.toFeedback,
-        dateLabel: ''
-      });
+      history.push({ authorName: item.approvedBy || 'TO', authorRole: 'TO', action: 'TO Note', text: item.toFeedback, dateLabel: '' });
     }
   }
 
@@ -196,7 +143,6 @@ function renderRevisionThread(item) {
   `;
 }
 
-// Vetting Checklist Renderer (interactive for vetting officers/CIs)
 function renderChecklist(collectionName, item, checklistDef, editable) {
   const checkedMap = item.checklist || {};
   const checkedCount = checklistDef.filter(c => checkedMap[c.key]).length;
@@ -285,11 +231,8 @@ export function renderSubmissionsHub(container) {
   });
 
   const bodyEl = document.getElementById('submissions-body');
-  if (state.submissionSubTab === 'utn') {
-    renderSubmitUTN(bodyEl);
-  } else {
-    renderSubmitLessonPlans(bodyEl);
-  }
+  if (state.submissionSubTab === 'utn') renderSubmitUTN(bodyEl);
+  else renderSubmitLessonPlans(bodyEl);
 }
 
 function renderSubmitUTN(container) {
@@ -647,26 +590,32 @@ function renderSubmitLessonPlans(container) {
 export function renderVettingHub(container) {
   const pendingUTNs = state.allTrainingNotices.filter(n => !isPastDate(n.trainingDate) && (n.status === 'Pending CI Vetting' || n.status === 'Pending TO Approval')).length;
   const pendingLPs = state.allLessonPlans.filter(l => !isPastDate(l.trainingDate) && l.status === 'Pending').length;
+  const pendingLinks = state.allResources.filter(r => r.status === 'Pending Vetting').length;
 
   container.innerHTML = `
     <div class="space-y-5">
       <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-4 flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 class="text-lg font-bold text-navy-900">Vetting & Approvals Queue</h2>
-          <p class="text-xs text-slate-500">Grouped by training date. UTNs require CI vetting followed by TO approval before publishing.</p>
+          <p class="text-xs text-slate-500">UTNs (CI → TO), Lesson Plans (CI), and External Hard Skills Links (CI+).</p>
         </div>
         <div class="flex items-center gap-2 flex-wrap">
-          <div class="inline-flex bg-slate-100 p-1 rounded-xl">
-            <button data-vsub="utn" class="vsub-toggle px-3.5 py-1.5 rounded-lg text-xs font-bold transition ${
+          <div class="inline-flex bg-slate-100 p-1 rounded-xl flex-wrap">
+            <button data-vsub="utn" class="vsub-toggle px-3 py-1.5 rounded-lg text-xs font-bold transition ${
               state.vettingSubTab === 'utn' ? 'bg-navy-900 text-gold-400 shadow-sm' : 'text-slate-600 hover:text-navy-900'
             }">UTNs (${pendingUTNs})</button>
-            <button data-vsub="lp" class="vsub-toggle px-3.5 py-1.5 rounded-lg text-xs font-bold transition ${
+            <button data-vsub="lp" class="vsub-toggle px-3 py-1.5 rounded-lg text-xs font-bold transition ${
               state.vettingSubTab === 'lp' ? 'bg-navy-900 text-gold-400 shadow-sm' : 'text-slate-600 hover:text-navy-900'
             }">Lesson Plans (${pendingLPs})</button>
+            <button data-vsub="links" class="vsub-toggle px-3 py-1.5 rounded-lg text-xs font-bold transition ${
+              state.vettingSubTab === 'links' ? 'bg-navy-900 text-gold-400 shadow-sm' : 'text-slate-600 hover:text-navy-900'
+            }">External Links (${pendingLinks})</button>
           </div>
-          <button id="vet-arch-toggle" class="px-3 py-1.5 rounded-lg text-xs font-semibold border transition ${
-            state.vettingArchive ? 'bg-slate-800 text-white border-slate-800' : 'bg-white text-slate-600 border-slate-300 hover:bg-slate-50'
-          }">${state.vettingArchive ? 'Showing: Past Archive' : 'Showing: Upcoming'}</button>
+          ${state.vettingSubTab !== 'links' ? `
+            <button id="vet-arch-toggle" class="px-3 py-1.5 rounded-lg text-xs font-semibold border transition ${
+              state.vettingArchive ? 'bg-slate-800 text-white border-slate-800' : 'bg-white text-slate-600 border-slate-300 hover:bg-slate-50'
+            }">${state.vettingArchive ? 'Showing: Past Archive' : 'Showing: Upcoming'}</button>
+          ` : ''}
         </div>
       </div>
       <div id="vetting-body"></div>
@@ -680,17 +629,130 @@ export function renderVettingHub(container) {
     });
   });
 
-  document.getElementById('vet-arch-toggle').addEventListener('click', () => {
-    state.vettingArchive = !state.vettingArchive;
-    renderVettingHub(container);
-  });
+  const archBtn = document.getElementById('vet-arch-toggle');
+  if (archBtn) {
+    archBtn.addEventListener('click', () => {
+      state.vettingArchive = !state.vettingArchive;
+      renderVettingHub(container);
+    });
+  }
 
   const bodyEl = document.getElementById('vetting-body');
-  if (state.vettingSubTab === 'utn') {
-    renderUTNVetting(bodyEl);
-  } else {
-    renderLessonPlanVetting(bodyEl);
-  }
+  if (state.vettingSubTab === 'utn') renderUTNVetting(bodyEl);
+  else if (state.vettingSubTab === 'lp') renderLessonPlanVetting(bodyEl);
+  else renderExternalLinksVetting(bodyEl);
+}
+
+function renderExternalLinksVetting(container) {
+  const statusBadge = {
+    'Pending Vetting': 'bg-amber-100 text-amber-800',
+    'Approved': 'bg-emerald-100 text-emerald-800',
+    'Rejected': 'bg-red-100 text-red-700'
+  };
+
+  // Show external links (any resource marked isExternal or having a non-approved status)
+  const externalItems = state.allResources.filter(r => r.isExternal || r.status === 'Pending Vetting' || r.status === 'Rejected');
+  const filtered = externalItems.filter(r => {
+    const st = r.status || 'Approved';
+    return state.linkFilter === 'All' || st === state.linkFilter;
+  });
+
+  container.innerHTML = `
+    <div class="space-y-4">
+      <div class="flex gap-1.5 flex-wrap">
+        ${['Pending Vetting', 'Approved', 'Rejected', 'All'].map(st => `
+          <button data-linkfilter="${st}" class="linkfilter-btn px-3.5 py-1.5 rounded-full text-xs font-semibold transition ${
+            state.linkFilter === st ? 'bg-navy-900 text-gold-400' : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-50'
+          }">${st}</button>
+        `).join('')}
+      </div>
+
+      ${filtered.length === 0 ? `
+        <div class="bg-white rounded-2xl border border-dashed border-slate-300 p-10 text-center">
+          <p class="text-sm font-semibold text-slate-600">No external Hard Skills links in "${escapeHtml(state.linkFilter)}".</p>
+          <p class="text-xs text-slate-400 mt-1">Google Drive links are auto-approved. YouTube and external websites submitted by CLs appear here for vetting.</p>
+        </div>
+      ` : filtered.map(r => {
+        const st = r.status || 'Approved';
+        return `
+          <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-6 space-y-4">
+            <div class="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <div class="flex items-center gap-2 flex-wrap">
+                  <span class="text-[11px] font-bold px-2.5 py-0.5 rounded-full ${statusBadge[st] || statusBadge['Pending Vetting']}">${escapeHtml(st)}</span>
+                  <span class="text-[11px] font-semibold px-2 py-0.5 rounded bg-indigo-50 text-indigo-800">${escapeHtml(r.category)}</span>
+                  <span class="text-[11px] text-slate-500">Source: <strong>${escapeHtml(getDomainLabel(r.url))}</strong></span>
+                  <span class="text-[11px] text-slate-400">${formatDate(r.createdAt)}</span>
+                </div>
+                <h4 class="font-bold text-navy-900 text-lg mt-1.5">${escapeHtml(r.title)}</h4>
+                <p class="text-xs text-slate-500">Submitted by <strong>${escapeHtml(r.addedByName || 'CL')}</strong></p>
+                <a href="${escapeHtml(r.url)}" target="_blank" rel="noopener noreferrer" class="text-xs text-blue-700 hover:underline break-all mt-1 inline-block">${escapeHtml(r.url)}</a>
+                ${r.description ? `<p class="text-xs text-slate-600 mt-2 bg-slate-50 p-2.5 rounded-lg border border-slate-100">${escapeHtml(r.description)}</p>` : ''}
+              </div>
+
+              <div class="flex items-center gap-2 shrink-0">
+                <button data-link-preview="${r.id}" class="link-preview-btn bg-navy-800 hover:bg-navy-700 text-white text-xs font-semibold px-3.5 py-2 rounded-lg transition">
+                  Preview
+                </button>
+                <a href="${escapeHtml(r.url)}" target="_blank" rel="noopener noreferrer" class="text-xs border border-slate-300 hover:bg-slate-50 text-slate-700 font-semibold px-3 py-2 rounded-lg transition">
+                  Open Site ↗
+                </a>
+                <button data-del-link="${r.id}" class="del-link-btn text-xs text-red-500 hover:underline px-2">Delete</button>
+              </div>
+            </div>
+
+            <div class="border-t border-slate-100 pt-4 space-y-3">
+              <label class="block text-xs font-semibold text-slate-700">Vetting Note (Visible to CL if rejected)</label>
+              <input type="text" id="link-note-${r.id}" value="${escapeHtml(r.vettingNote || '')}" placeholder="e.g. Verified accurate / Broken link / Inappropriate ads..." class="w-full border border-slate-300 rounded-lg px-3 py-2 text-xs focus:outline-none focus:border-navy-700" />
+              <div class="flex flex-wrap gap-2">
+                <button data-link-id="${r.id}" data-link-status="Approved" class="link-vet-btn bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold px-4 py-2 rounded-lg transition">
+                  ✓ Approve & Publish to Cadets
+                </button>
+                <button data-link-id="${r.id}" data-link-status="Rejected" class="link-vet-btn bg-red-600 hover:bg-red-700 text-white text-xs font-semibold px-4 py-2 rounded-lg transition">
+                  ✕ Reject Link
+                </button>
+              </div>
+            </div>
+          </div>
+        `;
+      }).join('')}
+    </div>
+  `;
+
+  container.querySelectorAll('.linkfilter-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      state.linkFilter = btn.dataset.linkfilter;
+      renderExternalLinksVetting(container);
+    });
+  });
+
+  container.querySelectorAll('.link-preview-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const item = state.allResources.find(x => x.id === btn.dataset.linkPreview);
+      if (item) openPreviewModal(item.title, `${item.category} • ${getDomainLabel(item.url)} • By ${item.addedByName || 'CL'}`, item.url);
+    });
+  });
+
+  container.querySelectorAll('.link-vet-btn').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      const id = btn.dataset.linkId;
+      const noteEl = document.getElementById(`link-note-${id}`);
+      await updateDoc(doc(db, 'resources', id), {
+        status: btn.dataset.linkStatus,
+        vettingNote: noteEl ? noteEl.value.trim() : '',
+        vettedBy: `${state.currentUserProfile.rank} ${state.currentUserProfile.name}`,
+        updatedAt: serverTimestamp()
+      });
+    });
+  });
+
+  container.querySelectorAll('.del-link-btn').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      if (confirm('Delete this resource permanently?')) {
+        await deleteDoc(doc(db, 'resources', btn.dataset.delLink));
+      }
+    });
+  });
 }
 
 function renderUTNVetting(container) {
