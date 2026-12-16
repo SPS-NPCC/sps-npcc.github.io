@@ -5,6 +5,9 @@ import {
   navigateTo, profileIdFromEmail, BADGE_CATALOG, TROPHY_PRESETS
 } from "./core.js";
 
+let awardPanelOpen = false;
+let showAllShoutouts = false;
+
 // ==========================================
 // BADGE CRITERIA MODAL (INJECTED ONCE)
 // ==========================================
@@ -185,7 +188,7 @@ export function renderHomePage(container) {
             <div class="inline-flex items-center gap-2 text-[11px] font-bold uppercase tracking-wider text-emerald-300">
               <span>St. Patrick's School NPCC</span>
               <span>•</span>
-              <span class="text-gold-400">Unit Clubhouse</span>
+              <span class="text-gold-400">Unit Hub</span>
             </div>
             <h2 class="text-2xl sm:text-3xl font-extrabold tracking-tight">
               Welcome back, ${escapeHtml(profile?.rank || '')} ${escapeHtml(profile?.name || 'Cadet')}
@@ -372,8 +375,8 @@ export function renderHomePage(container) {
           ${state.allShoutouts.length === 0 ? `
             <p class="text-xs text-slate-400 text-center py-4">No shoutouts yet — start the hype!</p>
           ` : `
-            <div class="space-y-2.5 max-h-72 overflow-y-auto pr-1">
-              ${state.allShoutouts.slice(0, 15).map(s => `
+            <div class="space-y-2">
+              ${(showAllShoutouts ? state.allShoutouts.slice(0, 20) : state.allShoutouts.slice(0, 3)).map(s => `
                 <div class="bg-slate-50 border border-slate-200/80 rounded-xl p-3 flex items-start justify-between gap-2">
                   <div class="min-w-0">
                     <p class="text-xs text-slate-800 leading-relaxed">${escapeHtml(s.message)}</p>
@@ -385,6 +388,11 @@ export function renderHomePage(container) {
                 </div>
               `).join('')}
             </div>
+            ${state.allShoutouts.length > 3 ? `
+              <button type="button" id="toggle-shoutouts-btn" class="w-full text-center text-xs font-semibold text-navy-700 hover:text-navy-900 bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded-lg py-1.5 transition">
+                ${showAllShoutouts ? 'Show less ↑' : `View all shoutouts (${Math.min(state.allShoutouts.length, 20)}) ↓`}
+              </button>
+            ` : ''}
           `}
         </section>
 
@@ -573,7 +581,7 @@ function renderProfileTrophyCase(p, isInstructor, isMe) {
 // ==========================================
 function renderInstructorAwardPanel(trophyProfiles) {
   return `
-    <details class="bg-slate-50 border border-slate-200 rounded-xl overflow-hidden">
+    <details id="award-panel-details" ${awardPanelOpen ? 'open' : ''} class="bg-slate-50 border border-slate-200 rounded-xl overflow-hidden">
       <summary class="px-4 py-3 cursor-pointer font-bold text-xs text-navy-900 flex items-center justify-between hover:bg-slate-100">
         <span>🏅 Award Uniform Badge or Custom Trophy (Bulk / Individual)</span>
         <span class="text-[10px] font-semibold text-slate-500">TO / HO / CI</span>
@@ -604,7 +612,7 @@ function renderInstructorAwardPanel(trophyProfiles) {
               </div>
               <div class="sm:col-span-3">
                 <label class="block text-[11px] font-semibold text-slate-700 mb-1">Trophy Title</label>
-                <input type="text" id="aw-title" required placeholder="e.g. Best in PT / Campcraft Ace" class="w-full border border-slate-300 rounded-lg px-3 py-1.5 text-xs bg-white" />
+                <input type="text" id="aw-title" required placeholder="e.g. Best PT / Deadshot / Hard Skills Master" class="w-full border border-slate-300 rounded-lg px-3 py-1.5 text-xs bg-white" />
               </div>
             </div>
             <div>
@@ -761,8 +769,16 @@ function bindHomeEvents(container, ctx) {
 
   // Instructor Award Panel Events
   if (isInstructor) {
+    const awardDetailsEl = document.getElementById('award-panel-details');
+    if (awardDetailsEl) {
+      awardDetailsEl.addEventListener('toggle', () => {
+        awardPanelOpen = awardDetailsEl.open;
+      });
+    }
+
     container.querySelectorAll('.award-sub-btn').forEach(btn => {
       btn.addEventListener('click', () => {
+        awardPanelOpen = true;
         state.awardSubTab = btn.dataset.asub;
         renderHomePage(container);
       });
@@ -878,6 +894,11 @@ function bindHomeEvents(container, ctx) {
       createdAt: serverTimestamp()
     });
     input.value = '';
+  });
+
+  document.getElementById('toggle-shoutouts-btn')?.addEventListener('click', () => {
+    showAllShoutouts = !showAllShoutouts;
+    renderHomePage(container);
   });
 
   container.querySelectorAll('.del-shout-btn').forEach(btn => {

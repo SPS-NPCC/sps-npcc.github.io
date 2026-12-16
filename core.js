@@ -811,10 +811,7 @@ export const BADGE_CATALOG = [
 ];
 
 export const TROPHY_PRESETS = [
-  { title: 'Best in PT', icon: '💪' },
-  { title: 'Campcraft Ace', icon: '🪢' },
-  { title: 'Sharpest Turnout', icon: '✨' },
-  { title: 'Loudest Drills', icon: '📣' },
-  { title: 'Most Improved', icon: '📈' },
-  { title: 'Team Spirit', icon: '🤝' }
+  { title: 'Best PT', icon: '💪' },
+  { title: 'Deadshot', icon: '🎯' },
+  { title: 'Hard Skills Master', icon: '🪢' }
 ];
