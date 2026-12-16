@@ -83,6 +83,7 @@ export const ROLE_TABS = {
   Cadet: [
     { id: 'hardskills', label: 'Hard Skills' },
     { id: 'schedule', label: 'Schedule & HQ' },
+    { id: 'tasks', label: 'My Tasks' },
     { id: 'reflections', label: 'Reflections' }
   ]
 };
@@ -269,6 +270,20 @@ export function getDomainLabel(rawUrl = '') {
   } catch {
     return 'External Link';
   }
+}
+
+
+// Check if a task is assigned to the given user/role/squad
+export function isTaskAssignedToUser(task, roleView, profile) {
+  if (!task || !profile) return false;
+  const target = String(task.assignedTo || '');
+  if (!target) return false;
+  if (target === profile.email) return true;
+  if (target === 'ALL_UNIT') return true;
+  if (roleView && target.toUpperCase() === `ALL_${roleView.toUpperCase()}`) return true;
+  if (target === 'ALL_LEADERS' && ['CI', 'CL'].includes(roleView)) return true;
+  if (profile.level && profile.level !== 'N/A' && target === `SQUAD_${profile.level}`) return true;
+  return false;
 }
 
 export function isUserAssignedToHq(activity, profile) {

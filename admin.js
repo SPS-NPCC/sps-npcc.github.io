@@ -9,7 +9,12 @@ const MONTHS = [
 ];
 
 const SQUAD_LIST = ['Sec 1', 'Sec 2', 'Sec 3', 'Sec 4', 'Graduated', 'N/A'];
-const NPCC_RANKS = ['CDT', 'LCP', 'CPL', 'SGT', 'SSG', 'SI', 'CI', 'HO', 'H/INSP', 'INSP (NPCC)', 'ASP (NPCC)'];
+const NPCC_RANKS = [
+  'CDT (NPCC)', 'LCP (NPCC)', 'CPL (NPCC)', 'SGT (NPCC)', 'SSG (NPCC)', 'SI (NPCC)',
+  'P/CI (NPCC)', 'CI (NPCC)', 'SCI (NPCC)',
+  'P/H/Insp (NPCC)', 'H/Insp (NPCC)', 'H/ASP (NPCC)',
+  'Insp (NPCC)', 'A/ASP (NPCC)', 'ASP (NPCC)', 'A/DSP (NPCC)', 'DSP (NPCC)'
+];
 
 // Module-local UI state for Admin Panel
 let rosterSquadFilter = 'All';
@@ -113,7 +118,7 @@ export function renderAdminPanel(container) {
               <div class="grid grid-cols-3 gap-2">
                 <div>
                   <label class="block text-xs font-semibold text-slate-700 mb-1">Rank</label>
-                  <input type="text" id="f-rank" list="npcc-rank-list" required placeholder="CPL" class="w-full border border-slate-300 rounded-lg px-2.5 py-2 text-sm focus:outline-none focus:border-navy-700" />
+                  <input type="text" id="f-rank" list="npcc-rank-list" required placeholder="CPL (NPCC)" class="w-full border border-slate-300 rounded-lg px-2.5 py-2 text-sm focus:outline-none focus:border-navy-700" />
                 </div>
                 <div>
                   <label class="block text-xs font-semibold text-slate-700 mb-1">Role</label>
@@ -168,7 +173,7 @@ export function renderAdminPanel(container) {
                 <code>email, name, rank, role, squad, birthday</code><br/>
                 Birthday is optional (e.g. <code>26 Jun</code> or <code>26/06</code>; any year is auto-stripped). Existing admin rights are preserved.
               </p>
-              <textarea id="bulk-csv" rows="5" required placeholder="alex@students.edu.sg, Alex Lim, LCP, Cadet, Sec 1, 26 Jun&#10;ben@students.edu.sg, Ben Koh, SGT, CL, Sec 3, 14/02" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-xs font-mono focus:outline-none focus:border-navy-700"></textarea>
+              <textarea id="bulk-csv" rows="5" required placeholder="alex@students.edu.sg, Alex Lim, LCP (NPCC), Cadet, Sec 1, 26 Jun&#10;ben@students.edu.sg, Ben Koh, SGT (NPCC), CL, Sec 3, 14/02" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-xs font-mono focus:outline-none focus:border-navy-700"></textarea>
               <button type="submit" class="w-full bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold py-2 rounded-lg transition">
                 Import All Lines
               </button>
@@ -311,7 +316,7 @@ export function renderAdminPanel(container) {
                           list="npcc-rank-list"
                           value="${escapeHtml(u.rank || '')}"
                           data-inline-rank="${escapeHtml(u.email)}"
-                          class="inline-rank-input w-20 border border-slate-200 hover:border-slate-300 focus:border-navy-700 rounded-md px-2 py-1 text-xs font-semibold text-navy-900 bg-white focus:outline-none"
+                          class="inline-rank-input w-36 border border-slate-200 hover:border-slate-300 focus:border-navy-700 rounded-md px-2 py-1 text-xs font-semibold text-navy-900 bg-white focus:outline-none"
                           title="Edit rank and press Enter or click outside to save"
                         />
                       </td>
@@ -605,7 +610,7 @@ export function renderAdminPanel(container) {
       if (parts.length < 2 || !parts[0].includes('@')) continue;
       const email = parts[0].toLowerCase();
       const name = parts[1];
-      const rank = parts[2] || 'CDT';
+      const rank = parts[2] || 'CDT (NPCC)';
       const role = validRoles.includes(parts[3]) ? parts[3] : 'Cadet';
       const level = parts[4] || (role === 'Cadet' ? 'Sec 1' : role === 'CL' ? 'Sec 3' : 'N/A');
       const birthday = parts[5] ? parseBirthdayToMMDD(parts[5]) : '';

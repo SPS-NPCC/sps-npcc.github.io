@@ -1,7 +1,7 @@
 import { signInWithPopup, signOut, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-auth.js";
 import { doc, getDoc, setDoc, collection, getDocs, onSnapshot, query, orderBy, serverTimestamp } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
 
-import { auth, db, provider, state, ROLE_TABS, escapeHtml, formatSGD, getMillis, todayISO, getPendingActionItemsForRole, getUpcomingBirthdays } from "./core.js";
+import { auth, db, provider, state, ROLE_TABS, escapeHtml, formatSGD, getMillis, todayISO, getPendingActionItemsForRole, getUpcomingBirthdays, isTaskAssignedToUser } from "./core.js";
 import { renderSubmissionsHub, renderVettingHub } from "./vetting.js";
 import { renderScheduleAndHq } from "./schedule.js";
 import { renderOpsHub, renderTaskManager } from "./ops.js";
@@ -258,11 +258,7 @@ function getTabBadgeCount(tabId) {
   if (tabId === 'vetting') return actions.filter(a => a.targetTab === 'vetting').length;
   if (tabId === 'tasks') {
     const manualOpen = state.allTasks.filter(t =>
-      t.status !== 'Done' && (
-        t.assignedTo === state.currentUserProfile?.email ||
-        t.assignedTo === `ALL_${state.activeRoleView}` ||
-        t.assignedTo === 'ALL_LEADERS'
-      )
+      t.status !== 'Done' && isTaskAssignedToUser(t, state.activeRoleView, state.currentUserProfile)
     ).length;
     return actions.length + manualOpen;
   }

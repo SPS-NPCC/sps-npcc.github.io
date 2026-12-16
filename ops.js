@@ -1,5 +1,5 @@
 import { doc, setDoc, addDoc, updateDoc, deleteDoc, collection, serverTimestamp } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
-import { db, state, escapeHtml, formatSGD, downloadCSV, todayISO, renderCountdownBadge, getPendingActionItemsForRole, getOversightItemsForCommand, navigateTo } from "./core.js";
+import { db, state, escapeHtml, formatSGD, downloadCSV, todayISO, renderCountdownBadge, getPendingActionItemsForRole, getOversightItemsForCommand, isTaskAssignedToUser, navigateTo } from "./core.js";
 
 // ==========================================
 // COMBINED ADMIN & OPS HUB (TO / HO)
@@ -505,18 +505,25 @@ function renderBudgetTracker(container) {
 // ==========================================
 export function renderTaskManager(container) {
   const isCommand = ['TO', 'HO'].includes(state.activeRoleView);
-  const assignableUsers = state.allUsers.filter(u => ['CI', 'CL'].includes(u.role));
+  const canAssign = ['TO', 'HO', 'CI'].includes(state.activeRoleView);
+  const isCadet = state.activeRoleView === 'Cadet';
 
-  const autoVettingTasks = getPendingActionItemsForRole(state.activeRoleView, state.currentUserProfile?.email);
+  // TO/HO can assign to CIs, CLs, and Cadets; CIs can assign to CLs and Cadets
+  const allowedTargetRoles = isCommand ? ['CI', 'CL', 'Cadet'] : ['CL', 'Cadet'];
+  const roleOrder = { CI: 1, CL: 2, Cadet: 3 };
+  const assignableUsers = state.allUsers
+    .filter(u => allowedTargetRoles.includes(u.role))
+    .sort((a, b) => (roleOrder[a.role] || 9) - (roleOrder[b.role] || 9) || (a.name || '').localeCompare(b.name || ''));
+
+  const autoVettingTasks = isCadet ? [] : getPendingActionItemsForRole(state.activeRoleView, state.currentUserProfile?.email);
   const oversightItems = isCommand ? getOversightItemsForCommand(state.activeRoleView) : [];
 
   const visibleTasks = state.allTasks.filter(t => {
     let matchesAudience = true;
     if (!isCommand) {
-      matchesAudience =
-        t.assignedTo === state.currentUserProfile.email ||
-        t.assignedTo === `ALL_${state.activeRoleView}` ||
-        t.assignedTo === 'ALL_LEADERS';
+      const assignedToMe = isTaskAssignedToUser(t, state.activeRoleView, state.currentUserProfile);
+      const createdByMe = state.activeRoleView === 'CI' && t.createdByEmail === state.currentUserProfile?.email;
+      matchesAudience = assignedToMe || createdByMe;
     }
     let matchesStatus = true;
     if (state.taskFilter === 'Active') matchesStatus = t.status !== 'Done';
@@ -534,10 +541,17 @@ export function renderTaskManager(container) {
     'Normal': 'bg-amber-100 text-amber-800',
     'Low': 'bg-slate-100 text-slate-600'
   };
+  const assignerRolePill = (role) => {
+    if (role === 'TO') return 'bg-purple-100 text-purple-900';
+    if (role === 'HO') return 'bg-navy-900 text-gold-400';
+    if (role === 'CI') return 'bg-blue-100 text-blue-900';
+    return 'bg-slate-100 text-slate-700';
+  };
 
   container.innerHTML = `
     <div class="space-y-6">
-      <!-- 1. DIRECT VETTING & APPROVAL TASKS FOR CURRENT STAKEHOLDER -->
+      <!-- 1. DIRECT VETTING & APPROVAL TASKS (HIDDEN FOR CADETS) -->
+      ${!isCadet ? `
       <div class="bg-white rounded-2xl shadow-sm border ${autoVettingTasks.length > 0 ? 'border-amber-300' : 'border-slate-200'} p-5 space-y-3">
         <div>
           <h3 class="text-base font-bold text-navy-900">
@@ -574,8 +588,9 @@ export function renderTaskManager(container) {
           </div>
         `}
       </div>
+      ` : ''}
 
-      <!-- 2. COMMAND OVERSIGHT WATCHLIST (TO SEES UNVETTED CI ITEMS; HO SEES TO-PENDING & CL-REVISION ITEMS) -->
+      <!-- 2. COMMAND OVERSIGHT WATCHLIST -->
       ${isCommand && oversightItems.length > 0 ? `
         <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-5 space-y-3">
           <div>
@@ -612,24 +627,39 @@ export function renderTaskManager(container) {
       ` : ''}
 
       <!-- 3. ASSIGNED UNIT TASKS -->
-      <div class="grid grid-cols-1 ${isCommand ? 'lg:grid-cols-3' : ''} gap-6">
-        ${isCommand ? `
+      <div class="grid grid-cols-1 ${canAssign ? 'lg:grid-cols-3' : ''} gap-6">
+        ${canAssign ? `
         <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-6 h-fit">
           <h3 class="text-base font-bold text-navy-900">Assign New Task</h3>
+          <p class="text-xs text-slate-500 mt-0.5">${isCommand ? 'Delegate tasks to CIs, CLs, squads, or cadets.' : 'Delegate tasks to CLs, squads, or cadets.'}</p>
           <form id="task-form" class="space-y-3 mt-3">
             <div>
               <label class="block text-xs font-semibold text-slate-700 mb-1">Task Title</label>
-              <input type="text" id="t-title" required placeholder="e.g. Finalize Sec 1 Campcraft Slides" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-navy-700" />
+              <input type="text" id="t-title" required placeholder="e.g. Prepare Sec 1 Campcraft Ropes" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-navy-700" />
             </div>
             <div>
               <label class="block text-xs font-semibold text-slate-700 mb-1">Assign To</label>
               <select id="t-assignee" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-navy-700">
-                <option value="ALL_CI">All Cadet Inspectors (CIs)</option>
-                <option value="ALL_CL">All Cadet Leaders (CLs)</option>
-                <option value="ALL_LEADERS">All CIs & CLs</option>
-                ${assignableUsers.map(u => `
-                  <option value="${escapeHtml(u.email)}">${escapeHtml(u.rank)} ${escapeHtml(u.name)} (${escapeHtml(u.role)})</option>
-                `).join('')}
+                <optgroup label="Groups">
+                  ${isCommand ? '<option value="ALL_CI">All Cadet Inspectors (CIs)</option>' : ''}
+                  <option value="ALL_CL">All Cadet Leaders (CLs)</option>
+                  <option value="ALL_CADET">All Cadets (Sec 1–2)</option>
+                  ${isCommand ? '<option value="ALL_LEADERS">All CIs & CLs</option>' : ''}
+                  ${isCommand ? '<option value="ALL_UNIT">Entire Unit</option>' : ''}
+                </optgroup>
+                <optgroup label="Squads">
+                  <option value="SQUAD_Sec 1">Sec 1 Squad</option>
+                  <option value="SQUAD_Sec 2">Sec 2 Squad</option>
+                  <option value="SQUAD_Sec 3">Sec 3 Squad</option>
+                  <option value="SQUAD_Sec 4">Sec 4 Squad</option>
+                </optgroup>
+                ${assignableUsers.length > 0 ? `
+                <optgroup label="Individuals">
+                  ${assignableUsers.map(u => `
+                    <option value="${escapeHtml(u.email)}">${escapeHtml(u.rank)} ${escapeHtml(u.name)} (${escapeHtml(u.level && u.level !== 'N/A' ? u.level : u.role)})</option>
+                  `).join('')}
+                </optgroup>
+                ` : ''}
               </select>
             </div>
             <div class="grid grid-cols-2 gap-3">
@@ -657,10 +687,12 @@ export function renderTaskManager(container) {
         </div>
         ` : ''}
 
-        <div class="${isCommand ? 'lg:col-span-2' : ''} space-y-4">
+        <div class="${canAssign ? 'lg:col-span-2' : ''} space-y-4">
           <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-5 flex flex-wrap items-center justify-between gap-3">
             <div>
-              <h3 class="text-base font-bold text-navy-900">${isCommand ? 'Assigned Unit Tasks' : 'My Assigned Tasks'} (${visibleTasks.length})</h3>
+              <h3 class="text-base font-bold text-navy-900">
+                ${isCommand ? 'Assigned Unit Tasks' : state.activeRoleView === 'CI' ? 'My Tasks & Delegated Tasks' : 'My Assigned Tasks'} (${visibleTasks.length})
+              </h3>
             </div>
             <div class="flex gap-1.5 flex-wrap">
               ${['Active', 'Done', 'All'].map(st => `
@@ -675,28 +707,40 @@ export function renderTaskManager(container) {
             <div class="bg-white rounded-2xl border border-dashed border-slate-300 p-10 text-center">
               <p class="text-sm font-semibold text-slate-600">No assigned tasks in this view.</p>
             </div>
-          ` : visibleTasks.map(t => `
-            <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-              <div class="space-y-1.5">
-                <div class="flex items-center gap-2 flex-wrap">
-                  <span class="text-[11px] font-bold px-2.5 py-0.5 rounded-full ${priorityStyles[t.priority] || priorityStyles.Normal}">${escapeHtml(t.priority || 'Normal')}</span>
-                  <span class="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-navy-900/5 text-navy-800">To: ${escapeHtml(t.assignedToLabel || t.assignedTo)}</span>
-                  ${t.dueDate ? `<span class="text-[11px] text-slate-500">Due: <strong>${escapeHtml(t.dueDate)}</strong></span>` : ''}
+          ` : visibleTasks.map(t => {
+            const canDelete = isCommand || (state.activeRoleView === 'CI' && t.createdByEmail === state.currentUserProfile?.email);
+            const isDelegatedByMe = state.activeRoleView === 'CI' && t.createdByEmail === state.currentUserProfile?.email && !isTaskAssignedToUser(t, state.activeRoleView, state.currentUserProfile);
+            return `
+              <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div class="space-y-1.5">
+                  <div class="flex items-center gap-2 flex-wrap">
+                    <span class="text-[11px] font-bold px-2.5 py-0.5 rounded-full ${priorityStyles[t.priority] || priorityStyles.Normal}">${escapeHtml(t.priority || 'Normal')}</span>
+                    <span class="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-navy-900/5 text-navy-800">To: ${escapeHtml(t.assignedToLabel || t.assignedTo)}</span>
+                    ${isDelegatedByMe ? `<span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-800">Delegated by You</span>` : ''}
+                    ${t.dueDate ? `<span class="text-[11px] text-slate-500">Due: <strong>${escapeHtml(t.dueDate)}</strong></span>` : ''}
+                  </div>
+                  <h4 class="font-bold text-navy-900 text-base ${t.status === 'Done' ? 'line-through text-slate-400' : ''}">${escapeHtml(t.title)}</h4>
+                  ${t.description ? `<p class="text-xs text-slate-600 whitespace-pre-line">${escapeHtml(t.description)}</p>` : ''}
+                  ${t.createdBy ? `
+                    <div class="flex items-center gap-1.5 pt-1 text-[11px] text-slate-500">
+                      <span>Assigned by:</span>
+                      <span class="font-semibold text-navy-900">${escapeHtml(t.createdBy)}</span>
+                      ${t.createdByRole ? `<span class="text-[10px] font-bold px-1.5 py-0.5 rounded ${assignerRolePill(t.createdByRole)}">${escapeHtml(t.createdByRole)}</span>` : ''}
+                    </div>
+                  ` : ''}
                 </div>
-                <h4 class="font-bold text-navy-900 text-base ${t.status === 'Done' ? 'line-through text-slate-400' : ''}">${escapeHtml(t.title)}</h4>
-                ${t.description ? `<p class="text-xs text-slate-600 whitespace-pre-line">${escapeHtml(t.description)}</p>` : ''}
-              </div>
 
-              <div class="flex items-center gap-2 shrink-0">
-                <select data-task-id="${t.id}" class="task-status-select text-xs font-semibold rounded-lg px-2.5 py-1.5 border border-slate-300 cursor-pointer ${statusStyles[t.status] || statusStyles['To Do']}">
-                  <option value="To Do" ${t.status === 'To Do' ? 'selected' : ''}>To Do</option>
-                  <option value="In Progress" ${t.status === 'In Progress' ? 'selected' : ''}>In Progress</option>
-                  <option value="Done" ${t.status === 'Done' ? 'selected' : ''}>Done</option>
-                </select>
-                ${isCommand ? `<button data-del-task="${t.id}" class="del-task-btn text-xs text-red-500 hover:underline px-2">Delete</button>` : ''}
+                <div class="flex items-center gap-2 shrink-0">
+                  <select data-task-id="${t.id}" class="task-status-select text-xs font-semibold rounded-lg px-2.5 py-1.5 border border-slate-300 cursor-pointer ${statusStyles[t.status] || statusStyles['To Do']}">
+                    <option value="To Do" ${t.status === 'To Do' ? 'selected' : ''}>To Do</option>
+                    <option value="In Progress" ${t.status === 'In Progress' ? 'selected' : ''}>In Progress</option>
+                    <option value="Done" ${t.status === 'Done' ? 'selected' : ''}>Done</option>
+                  </select>
+                  ${canDelete ? `<button data-del-task="${t.id}" class="del-task-btn text-xs text-red-500 hover:underline px-2">Delete</button>` : ''}
+                </div>
               </div>
-            </div>
-          `).join('')}
+            `;
+          }).join('')}
         </div>
       </div>
     </div>
@@ -737,6 +781,8 @@ export function renderTaskManager(container) {
         description: document.getElementById('t-desc').value.trim(),
         status: 'To Do',
         createdBy: `${state.currentUserProfile.rank} ${state.currentUserProfile.name}`,
+        createdByRole: state.activeRoleView,
+        createdByEmail: state.currentUserProfile.email,
         createdAt: serverTimestamp()
       });
       taskForm.reset();
