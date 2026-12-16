@@ -45,6 +45,8 @@ export const state = {
   submissionSubTab: 'utn',  // 'utn' | 'lp'
   submissionArchive: false,
   scheduleArchive: false,
+  hqOnlyMine: false,
+  editingHqId: null,
   opsSubTab: 'attendance',  // 'attendance' | 'budget' | 'tasks'
   taskFilter: 'Active',     // 'Active' | 'Done' | 'All'
   selectedAttendanceId: null,
@@ -85,7 +87,7 @@ export const ROLE_TABS = {
   ]
 };
 
-// Navigation helper (avoids circular imports between modules and app.js)
+// Cross-module navigation helper
 export function navigateTo(tab, options = {}) {
   window.dispatchEvent(new CustomEvent('portal-navigate', { detail: { tab, ...options } }));
 }
@@ -144,7 +146,6 @@ export function renderCountdownBadge(dateStr, status) {
   return `<span class="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800">Upcoming • ${diff}d left</span>`;
 }
 
-// Check if URL is a trusted Google Drive / Google Docs link
 export function isGoogleDriveUrl(rawUrl = '') {
   try {
     const parsed = new URL(rawUrl.trim());
@@ -161,6 +162,17 @@ export function getDomainLabel(rawUrl = '') {
   } catch {
     return 'External Link';
   }
+}
+
+export function isUserAssignedToHq(activity, profile) {
+  if (!activity || !profile) return false;
+  const squads = Array.isArray(activity.assignedSquads) ? activity.assignedSquads : [];
+  const members = Array.isArray(activity.assignedMembers) ? activity.assignedMembers : [];
+  if (squads.includes('All Unit')) return true;
+  if (profile.level && profile.level !== 'N/A' && squads.includes(profile.level)) return true;
+  if (profile.role && squads.includes(profile.role)) return true;
+  if (members.some(m => m.email === profile.email)) return true;
+  return false;
 }
 
 export function formatDate(ts) {
@@ -216,7 +228,7 @@ export function getEmbedUrl(rawUrl) {
   return url;
 }
 
-// Compute live auto-generated vetting/approval action items for any role
+// Direct action items requiring the current stakeholder's action
 export function getPendingActionItemsForRole(roleView, userEmail) {
   const actions = [];
 
@@ -250,51 +262,7 @@ export function getPendingActionItemsForRole(roleView, userEmail) {
       }));
   }
 
-  if (roleView === 'HO') {
-    state.allTrainingNotices
-      .filter(n => !isPastDate(n.trainingDate) && n.status === 'Pending CI Vetting')
-      .forEach(n => actions.push({
-        type: 'UTN Vetting',
-        title: `Vet UTN: ${n.title}`,
-        meta: `Training ${n.trainingDate} • Submitted by ${n.submittedByName}`,
-        date: n.trainingDate,
-        status: n.status,
-        targetTab: 'vetting',
-        subTab: 'utn',
-        filterValue: 'Pending CI Vetting',
-        btnLabel: 'Vet UTN →'
-      }));
-
-    state.allLessonPlans
-      .filter(lp => !isPastDate(lp.trainingDate) && lp.status === 'Pending')
-      .forEach(lp => actions.push({
-        type: 'Lesson Plan Vetting',
-        title: `Vet Lesson Plan: ${lp.title}`,
-        meta: `${lp.squad} • Training ${lp.trainingDate} • By ${lp.submittedByName}`,
-        date: lp.trainingDate,
-        status: lp.status,
-        targetTab: 'vetting',
-        subTab: 'lp',
-        filterValue: 'Pending',
-        btnLabel: 'Vet Lesson Plan →'
-      }));
-
-    state.allResources
-      .filter(r => r.status === 'Pending Vetting')
-      .forEach(r => actions.push({
-        type: 'External Link Vetting',
-        title: `Vet External Link: ${r.title}`,
-        meta: `${r.category} • ${getDomainLabel(r.url)} • By ${r.addedByName || 'CL'}`,
-        date: null,
-        status: 'Pending Vetting',
-        targetTab: 'vetting',
-        subTab: 'links',
-        filterValue: 'Pending Vetting',
-        btnLabel: 'Vet Link →'
-      }));
-  }
-
-  if (roleView === 'CI') {
+  if (roleView === 'HO' || roleView === 'CI') {
     state.allTrainingNotices
       .filter(n => !isPastDate(n.trainingDate) && n.status === 'Pending CI Vetting')
       .forEach(n => actions.push({
@@ -378,8 +346,78 @@ export function getPendingActionItemsForRole(roleView, userEmail) {
       }));
   }
 
-  // Sort by soonest date first (items without dates go at the end)
   return actions.sort((a, b) => (a.date || '9999-12-31').localeCompare(b.date || '9999-12-31'));
+}
+
+// Oversight items for TO (items CIs haven't vetted yet) & HO (items waiting on TO approval or CL revisions)
+export function getOversightItemsForCommand(roleView) {
+  const items = [];
+
+  if (roleView === 'TO') {
+    state.allTrainingNotices
+      .filter(n => !isPastDate(n.trainingDate) && (n.status === 'Pending CI Vetting' || n.status === 'Revisions Needed'))
+      .forEach(n => items.push({
+        type: 'UTN',
+        stageLabel: n.status === 'Pending CI Vetting' ? 'Awaiting CI Vetting' : 'With CL (Revisions)',
+        title: n.title,
+        meta: `Training ${n.trainingDate} • Submitted by ${n.submittedByName}`,
+        date: n.trainingDate,
+        status: n.status,
+        targetTab: 'vetting',
+        subTab: 'utn',
+        filterValue: 'All',
+        btnLabel: 'Inspect UTN →'
+      }));
+
+    state.allLessonPlans
+      .filter(lp => !isPastDate(lp.trainingDate) && (lp.status === 'Pending' || lp.status === 'Revisions Needed'))
+      .forEach(lp => items.push({
+        type: 'Lesson Plan',
+        stageLabel: lp.status === 'Pending' ? 'Awaiting CI Vetting' : 'With CL (Revisions)',
+        title: lp.title,
+        meta: `${lp.squad} • Training ${lp.trainingDate} • By ${lp.submittedByName}`,
+        date: lp.trainingDate,
+        status: lp.status,
+        targetTab: 'vetting',
+        subTab: 'lp',
+        filterValue: 'All',
+        btnLabel: 'Inspect LP →'
+      }));
+  }
+
+  if (roleView === 'HO') {
+    state.allTrainingNotices
+      .filter(n => !isPastDate(n.trainingDate) && (n.status === 'Pending TO Approval' || n.status === 'Revisions Needed'))
+      .forEach(n => items.push({
+        type: 'UTN',
+        stageLabel: n.status === 'Pending TO Approval' ? 'Awaiting TO Approval' : 'With CL (Revisions)',
+        title: n.title,
+        meta: `Training ${n.trainingDate} • Vetted by ${n.vettedBy || 'Pending'}`,
+        date: n.trainingDate,
+        status: n.status,
+        targetTab: 'vetting',
+        subTab: 'utn',
+        filterValue: 'All',
+        btnLabel: 'View UTN →'
+      }));
+
+    state.allLessonPlans
+      .filter(lp => !isPastDate(lp.trainingDate) && lp.status === 'Revisions Needed')
+      .forEach(lp => items.push({
+        type: 'Lesson Plan',
+        stageLabel: 'With CL (Revisions)',
+        title: lp.title,
+        meta: `${lp.squad} • Training ${lp.trainingDate} • By ${lp.submittedByName}`,
+        date: lp.trainingDate,
+        status: lp.status,
+        targetTab: 'vetting',
+        subTab: 'lp',
+        filterValue: 'All',
+        btnLabel: 'View LP →'
+      }));
+  }
+
+  return items.sort((a, b) => (a.date || '9999-12-31').localeCompare(b.date || '9999-12-31'));
 }
 
 // Preview Modal Controls

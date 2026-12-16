@@ -1,5 +1,5 @@
 import { doc, setDoc, addDoc, updateDoc, deleteDoc, collection, serverTimestamp } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
-import { db, state, escapeHtml, formatSGD, downloadCSV, todayISO, renderCountdownBadge, getPendingActionItemsForRole, navigateTo } from "./core.js";
+import { db, state, escapeHtml, formatSGD, downloadCSV, todayISO, renderCountdownBadge, getPendingActionItemsForRole, getOversightItemsForCommand, navigateTo } from "./core.js";
 
 // ==========================================
 // COMBINED ADMIN & OPS HUB (TO / HO)
@@ -501,14 +501,14 @@ function renderBudgetTracker(container) {
 }
 
 // ==========================================
-// TASK MANAGER (LIVE AUTO-VETTING TASKS + ASSIGNED UNIT TASKS)
+// TASK MANAGER (LIVE AUTO-VETTING TASKS + COMMAND OVERSIGHT + ASSIGNED TASKS)
 // ==========================================
 export function renderTaskManager(container) {
   const isCommand = ['TO', 'HO'].includes(state.activeRoleView);
   const assignableUsers = state.allUsers.filter(u => ['CI', 'CL'].includes(u.role));
 
-  // Auto-generated Vetting & Approval Action Tasks for the current stakeholder
   const autoVettingTasks = getPendingActionItemsForRole(state.activeRoleView, state.currentUserProfile?.email);
+  const oversightItems = isCommand ? getOversightItemsForCommand(state.activeRoleView) : [];
 
   const visibleTasks = state.allTasks.filter(t => {
     let matchesAudience = true;
@@ -537,18 +537,22 @@ export function renderTaskManager(container) {
 
   container.innerHTML = `
     <div class="space-y-6">
-      <!-- AUTO-GENERATED VETTING & APPROVAL TASKS FOR CURRENT STAKEHOLDER -->
+      <!-- 1. DIRECT VETTING & APPROVAL TASKS FOR CURRENT STAKEHOLDER -->
       <div class="bg-white rounded-2xl shadow-sm border ${autoVettingTasks.length > 0 ? 'border-amber-300' : 'border-slate-200'} p-5 space-y-3">
-        <div class="flex items-center justify-between gap-2 flex-wrap">
-          <div>
-            <h3 class="text-base font-bold text-navy-900">Vetting & Approval Tasks (${autoVettingTasks.length})</h3>
-            <p class="text-xs text-slate-500">Auto-synced action items for your role (${escapeHtml(state.activeRoleView)}). Clears automatically once completed.</p>
-          </div>
+        <div>
+          <h3 class="text-base font-bold text-navy-900">
+            ${state.activeRoleView === 'TO' ? 'Ready for Your Approval' : 'Vetting & Approval Tasks'} (${autoVettingTasks.length})
+          </h3>
+          <p class="text-xs text-slate-500">Auto-synced action items for your role (${escapeHtml(state.activeRoleView)}). Clears automatically once completed.</p>
         </div>
 
         ${autoVettingTasks.length === 0 ? `
           <div class="bg-emerald-50/70 border border-emerald-200 rounded-xl p-4 text-center">
-            <p class="text-xs font-semibold text-emerald-800">All caught up! No pending vetting or approval tasks for you right now.</p>
+            <p class="text-xs font-semibold text-emerald-800">
+              ${state.activeRoleView === 'TO' && oversightItems.length > 0
+                ? `No items awaiting your direct approval yet — ${oversightItems.length} item${oversightItems.length > 1 ? 's are' : ' is'} still with CIs/CLs (see Oversight Watchlist below).`
+                : 'All caught up! No pending vetting or approval tasks for you right now.'}
+            </p>
           </div>
         ` : `
           <div class="space-y-2.5">
@@ -571,7 +575,43 @@ export function renderTaskManager(container) {
         `}
       </div>
 
-      <!-- ASSIGNED UNIT TASKS -->
+      <!-- 2. COMMAND OVERSIGHT WATCHLIST (TO SEES UNVETTED CI ITEMS; HO SEES TO-PENDING & CL-REVISION ITEMS) -->
+      ${isCommand && oversightItems.length > 0 ? `
+        <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-5 space-y-3">
+          <div>
+            <h3 class="text-base font-bold text-navy-900">
+              ${state.activeRoleView === 'TO' ? 'Awaiting CI Vetting / In Progress (Oversight)' : 'Unit Pipeline Oversight'} (${oversightItems.length})
+            </h3>
+            <p class="text-xs text-slate-500">
+              ${state.activeRoleView === 'TO'
+                ? 'Upcoming UTNs and Lesson Plans that CIs have not yet vetted or CLs are revising.'
+                : 'Items currently with TO for final approval or back with CLs for revisions.'}
+            </p>
+          </div>
+          <div class="space-y-2">
+            ${oversightItems.map((ov, idx) => `
+              <div class="bg-slate-50 border border-slate-200 rounded-xl p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div class="space-y-1">
+                  <div class="flex items-center gap-2 flex-wrap">
+                    <span class="text-[10px] font-bold uppercase px-2 py-0.5 rounded bg-slate-200 text-slate-700">${escapeHtml(ov.type)}</span>
+                    <span class="text-[11px] font-bold px-2.5 py-0.5 rounded-full ${
+                      ov.stageLabel.includes('CI') ? 'bg-amber-100 text-amber-900' : ov.stageLabel.includes('TO') ? 'bg-blue-100 text-blue-800' : 'bg-red-100 text-red-700'
+                    }">${escapeHtml(ov.stageLabel)}</span>
+                    ${ov.date ? renderCountdownBadge(ov.date, ov.status) : ''}
+                  </div>
+                  <h4 class="font-bold text-navy-900 text-sm">${escapeHtml(ov.title)}</h4>
+                  <p class="text-xs text-slate-500">${escapeHtml(ov.meta)}</p>
+                </div>
+                <button data-ov-idx="${idx}" class="ov-act-btn border border-slate-300 bg-white hover:bg-slate-100 text-navy-900 text-xs font-semibold px-3.5 py-1.5 rounded-lg transition shrink-0">
+                  ${escapeHtml(ov.btnLabel)}
+                </button>
+              </div>
+            `).join('')}
+          </div>
+        </div>
+      ` : ''}
+
+      <!-- 3. ASSIGNED UNIT TASKS -->
       <div class="grid grid-cols-1 ${isCommand ? 'lg:grid-cols-3' : ''} gap-6">
         ${isCommand ? `
         <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-6 h-fit">
@@ -662,13 +702,17 @@ export function renderTaskManager(container) {
     </div>
   `;
 
-  // Bind auto-generated vetting task jump buttons
   container.querySelectorAll('.auto-act-btn').forEach(btn => {
     btn.addEventListener('click', () => {
       const act = autoVettingTasks[Number(btn.dataset.actIdx)];
-      if (act) {
-        navigateTo(act.targetTab, { subTab: act.subTab, filterValue: act.filterValue });
-      }
+      if (act) navigateTo(act.targetTab, { subTab: act.subTab, filterValue: act.filterValue });
+    });
+  });
+
+  container.querySelectorAll('.ov-act-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const ov = oversightItems[Number(btn.dataset.ovIdx)];
+      if (ov) navigateTo(ov.targetTab, { subTab: ov.subTab, filterValue: ov.filterValue });
     });
   });
 

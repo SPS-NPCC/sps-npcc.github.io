@@ -1,9 +1,6 @@
 import { doc, addDoc, updateDoc, deleteDoc, collection, arrayUnion, serverTimestamp } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
 import { db, state, escapeHtml, isPastDate, renderCountdownBadge, openPreviewModal, getDomainLabel, formatDate } from "./core.js";
 
-// ==========================================
-// SHARED VETTING HELPERS
-// ==========================================
 const UTN_CHECKLIST = [
   { key: 'attire_timings', label: 'Attire & reporting timings accurate' },
   { key: 'safety_wet', label: 'Safety & wet weather plan checked' },
@@ -80,7 +77,7 @@ function renderUTNStepper(item) {
           </span>
           <div class="leading-tight">
             <div class="text-[11px] font-bold ${step2Done ? 'text-navy-900' : 'text-slate-600'}">CI Vetted</div>
-            <div class="text-[10px] text-slate-500">${item.vettedBy ? escapeHtml(item.vettedBy) : (st === 'Pending CI Vetting' ? 'In Queue' : 'Pending')}</div>
+            <div class="text-[10px] text-slate-500">${item.vettedBy ? escapeHtml(item.vettedBy) : (st === 'Pending CI Vetting' ? 'Not Yet Vetted' : 'Pending')}</div>
           </div>
         </div>
 
@@ -92,7 +89,7 @@ function renderUTNStepper(item) {
           </span>
           <div class="leading-tight">
             <div class="text-[11px] font-bold ${step3Done ? 'text-emerald-800' : 'text-slate-600'}">TO Approved</div>
-            <div class="text-[10px] text-slate-500">${item.approvedBy ? escapeHtml(item.approvedBy) : (st === 'Pending TO Approval' ? 'Awaiting TO' : 'Locked')}</div>
+            <div class="text-[10px] text-slate-500">${item.approvedBy ? escapeHtml(item.approvedBy) : (st === 'Pending TO Approval' ? 'Awaiting TO' : 'Waiting for CI')}</div>
           </div>
         </div>
       </div>
@@ -597,7 +594,13 @@ export function renderVettingHub(container) {
       <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-4 flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 class="text-lg font-bold text-navy-900">Vetting & Approvals Queue</h2>
-          <p class="text-xs text-slate-500">UTNs (CI → TO), Lesson Plans (CI), and External Hard Skills Links (CI+).</p>
+          <p class="text-xs text-slate-500">
+            ${state.activeRoleView === 'TO'
+              ? 'Full visibility across all UTNs & Lesson Plans — including items still awaiting CI vetting.'
+              : state.activeRoleView === 'HO'
+                ? 'Full unit oversight — review all submissions or step in to vet UTNs, Lesson Plans, and External Links.'
+                : 'UTNs (CI → TO), Lesson Plans (CI), and External Hard Skills Links (CI+).'}
+          </p>
         </div>
         <div class="flex items-center gap-2 flex-wrap">
           <div class="inline-flex bg-slate-100 p-1 rounded-xl flex-wrap">
@@ -650,7 +653,6 @@ function renderExternalLinksVetting(container) {
     'Rejected': 'bg-red-100 text-red-700'
   };
 
-  // Show external links (any resource marked isExternal or having a non-approved status)
   const externalItems = state.allResources.filter(r => r.isExternal || r.status === 'Pending Vetting' || r.status === 'Rejected');
   const filtered = externalItems.filter(r => {
     const st = r.status || 'Approved';
@@ -765,26 +767,56 @@ function renderUTNVetting(container) {
     'Approved': 'bg-emerald-100 text-emerald-800'
   };
 
-  const filtered = state.allTrainingNotices.filter(n => {
-    const matchArch = state.vettingArchive ? isPastDate(n.trainingDate) : !isPastDate(n.trainingDate);
-    const matchStatus = state.utnFilter === 'All' || n.status === state.utnFilter;
-    return matchArch && matchStatus;
-  });
+  const scoped = state.allTrainingNotices.filter(n =>
+    state.vettingArchive ? isPastDate(n.trainingDate) : !isPastDate(n.trainingDate)
+  );
+  const countCI = scoped.filter(n => n.status === 'Pending CI Vetting').length;
+  const countTO = scoped.filter(n => n.status === 'Pending TO Approval').length;
+  const countRev = scoped.filter(n => n.status === 'Revisions Needed').length;
+  const countApp = scoped.filter(n => n.status === 'Approved').length;
+
+  const filtered = scoped.filter(n => state.utnFilter === 'All' || n.status === state.utnFilter);
   const groups = groupByTrainingDate(filtered, state.vettingArchive);
 
   container.innerHTML = `
     <div class="space-y-5">
-      <div class="flex gap-1.5 flex-wrap">
-        ${['All', 'Pending CI Vetting', 'Pending TO Approval', 'Revisions Needed', 'Approved'].map(st => `
-          <button data-utnfilter="${st}" class="utnfilter-btn px-3.5 py-1.5 rounded-full text-xs font-semibold transition ${
-            state.utnFilter === st ? 'bg-navy-900 text-gold-400' : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-50'
-          }">${st}</button>
-        `).join('')}
+      <!-- Pipeline Status Summary Strip -->
+      <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+        <button data-utnfilter="Pending CI Vetting" class="utnfilter-btn text-left rounded-xl p-3 border transition ${
+          state.utnFilter === 'Pending CI Vetting' ? 'bg-amber-50 border-amber-400 ring-1 ring-amber-300' : 'bg-white border-slate-200 hover:bg-slate-50'
+        }">
+          <div class="text-[11px] font-bold text-amber-800 uppercase">Awaiting CI Vetting</div>
+          <div class="text-xl font-extrabold text-navy-900 mt-0.5">${countCI}</div>
+        </button>
+        <button data-utnfilter="Pending TO Approval" class="utnfilter-btn text-left rounded-xl p-3 border transition ${
+          state.utnFilter === 'Pending TO Approval' ? 'bg-blue-50 border-blue-400 ring-1 ring-blue-300' : 'bg-white border-slate-200 hover:bg-slate-50'
+        }">
+          <div class="text-[11px] font-bold text-blue-800 uppercase">Ready for TO Approval</div>
+          <div class="text-xl font-extrabold text-navy-900 mt-0.5">${countTO}</div>
+        </button>
+        <button data-utnfilter="Revisions Needed" class="utnfilter-btn text-left rounded-xl p-3 border transition ${
+          state.utnFilter === 'Revisions Needed' ? 'bg-red-50 border-red-400 ring-1 ring-red-300' : 'bg-white border-slate-200 hover:bg-slate-50'
+        }">
+          <div class="text-[11px] font-bold text-red-700 uppercase">With CL (Revisions)</div>
+          <div class="text-xl font-extrabold text-navy-900 mt-0.5">${countRev}</div>
+        </button>
+        <button data-utnfilter="All" class="utnfilter-btn text-left rounded-xl p-3 border transition ${
+          state.utnFilter === 'All' ? 'bg-navy-900 text-white border-navy-900' : 'bg-white border-slate-200 hover:bg-slate-50'
+        }">
+          <div class="text-[11px] font-bold uppercase ${state.utnFilter === 'All' ? 'text-gold-400' : 'text-emerald-700'}">All (${countApp} Approved)</div>
+          <div class="text-xl font-extrabold mt-0.5">${scoped.length}</div>
+        </button>
       </div>
 
       ${groups.length === 0 ? `
-        <div class="bg-white rounded-2xl border border-dashed border-slate-300 p-10 text-center">
-          <p class="text-sm font-semibold text-slate-600">No Unit Training Notices in this view.</p>
+        <div class="bg-white rounded-2xl border border-dashed border-slate-300 p-10 text-center space-y-2">
+          <p class="text-sm font-semibold text-slate-600">No Unit Training Notices in "${escapeHtml(state.utnFilter)}".</p>
+          ${state.utnFilter === 'Pending TO Approval' && countCI > 0 ? `
+            <p class="text-xs text-amber-800">There ${countCI === 1 ? 'is' : 'are'} <strong>${countCI} UTN${countCI > 1 ? 's' : ''}</strong> submitted by CLs that CIs have not vetted yet.</p>
+            <button data-utnfilter="Pending CI Vetting" class="utnfilter-btn mt-1 bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold px-4 py-2 rounded-lg transition">
+              View ${countCI} UTN${countCI > 1 ? 's' : ''} Awaiting CI Vetting →
+            </button>
+          ` : ''}
         </div>
       ` : groups.map(grp => `
         <div class="space-y-3">
@@ -820,13 +852,13 @@ function renderUTNVetting(container) {
 
               ${isTO && n.status === 'Pending CI Vetting' ? `
                 <div class="bg-amber-50 border border-amber-300 text-amber-900 text-xs rounded-xl px-3.5 py-2.5">
-                  <strong>Heads up:</strong> This UTN has not been vetted by a CI yet. You may wait for CI vetting or override and approve directly.
+                  <strong>⏳ Awaiting CI Vetting:</strong> CIs have not vetted this UTN yet. You can wait for CI vetting or override and approve directly below.
                 </div>
               ` : ''}
 
               ${canCIVet && !isTO ? `
                 <div class="border-t border-slate-100 pt-4 space-y-3">
-                  <label class="block text-xs font-semibold text-slate-700">Add Vetting Comment</label>
+                  <label class="block text-xs font-semibold text-slate-700">${state.activeRoleView === 'HO' ? 'HO Vetting / Oversight Comment' : 'CI Vetting Comment'}</label>
                   <textarea id="utn-cifb-${n.id}" rows="2" placeholder="Write feedback or confirmation before forwarding to TO..." class="w-full border border-slate-300 rounded-lg px-3 py-2 text-xs focus:outline-none focus:border-navy-700"></textarea>
                   <div class="flex flex-wrap gap-2">
                     <button data-utn-ci-id="${n.id}" data-utn-status="Pending TO Approval" class="utn-ci-btn bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold px-4 py-2 rounded-lg transition">
@@ -841,7 +873,7 @@ function renderUTNVetting(container) {
 
               ${isTO ? `
                 <div class="border-t border-slate-100 pt-4 space-y-3">
-                  <label class="block text-xs font-semibold text-slate-700">Add TO Approval Comment</label>
+                  <label class="block text-xs font-semibold text-slate-700">TO Approval Comment</label>
                   <textarea id="utn-tofb-${n.id}" rows="2" placeholder="Optional remarks (Approving publishes this Google Doc to the Schedule tab)..." class="w-full border border-slate-300 rounded-lg px-3 py-2 text-xs focus:outline-none focus:border-navy-700"></textarea>
                   <div class="flex flex-wrap gap-2">
                     <button data-utn-to-id="${n.id}" data-utn-status="Approved" class="utn-to-btn bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold px-4 py-2 rounded-lg transition">
@@ -934,32 +966,56 @@ function renderUTNVetting(container) {
 }
 
 function renderLessonPlanVetting(container) {
+  const isTO = state.activeRoleView === 'TO';
   const statusBadge = {
     'Pending': 'bg-amber-100 text-amber-800',
     'Revisions Needed': 'bg-red-100 text-red-700',
     'Approved': 'bg-emerald-100 text-emerald-800'
   };
 
-  const filtered = state.allLessonPlans.filter(lp => {
-    const matchArch = state.vettingArchive ? isPastDate(lp.trainingDate) : !isPastDate(lp.trainingDate);
-    const matchStatus = state.lpFilter === 'All' || lp.status === state.lpFilter;
-    return matchArch && matchStatus;
-  });
+  const scoped = state.allLessonPlans.filter(lp =>
+    state.vettingArchive ? isPastDate(lp.trainingDate) : !isPastDate(lp.trainingDate)
+  );
+  const countPend = scoped.filter(l => l.status === 'Pending').length;
+  const countRev = scoped.filter(l => l.status === 'Revisions Needed').length;
+  const countApp = scoped.filter(l => l.status === 'Approved').length;
+
+  const filtered = scoped.filter(lp => state.lpFilter === 'All' || lp.status === state.lpFilter);
   const groups = groupByTrainingDate(filtered, state.vettingArchive);
 
   container.innerHTML = `
     <div class="space-y-5">
-      <div class="flex gap-1.5 flex-wrap">
-        ${['All', 'Pending', 'Revisions Needed', 'Approved'].map(st => `
-          <button data-lpfilter="${st}" class="lpfilter-btn px-3.5 py-1.5 rounded-full text-xs font-semibold transition ${
-            state.lpFilter === st ? 'bg-navy-900 text-gold-400' : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-50'
-          }">${st}</button>
-        `).join('')}
+      <!-- Pipeline Status Summary Strip -->
+      <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+        <button data-lpfilter="Pending" class="lpfilter-btn text-left rounded-xl p-3 border transition ${
+          state.lpFilter === 'Pending' ? 'bg-amber-50 border-amber-400 ring-1 ring-amber-300' : 'bg-white border-slate-200 hover:bg-slate-50'
+        }">
+          <div class="text-[11px] font-bold text-amber-800 uppercase">Awaiting CI Vetting</div>
+          <div class="text-xl font-extrabold text-navy-900 mt-0.5">${countPend}</div>
+        </button>
+        <button data-lpfilter="Revisions Needed" class="lpfilter-btn text-left rounded-xl p-3 border transition ${
+          state.lpFilter === 'Revisions Needed' ? 'bg-red-50 border-red-400 ring-1 ring-red-300' : 'bg-white border-slate-200 hover:bg-slate-50'
+        }">
+          <div class="text-[11px] font-bold text-red-700 uppercase">With CL (Revisions)</div>
+          <div class="text-xl font-extrabold text-navy-900 mt-0.5">${countRev}</div>
+        </button>
+        <button data-lpfilter="Approved" class="lpfilter-btn text-left rounded-xl p-3 border transition ${
+          state.lpFilter === 'Approved' ? 'bg-emerald-50 border-emerald-400 ring-1 ring-emerald-300' : 'bg-white border-slate-200 hover:bg-slate-50'
+        }">
+          <div class="text-[11px] font-bold text-emerald-700 uppercase">Approved</div>
+          <div class="text-xl font-extrabold text-navy-900 mt-0.5">${countApp}</div>
+        </button>
+        <button data-lpfilter="All" class="lpfilter-btn text-left rounded-xl p-3 border transition ${
+          state.lpFilter === 'All' ? 'bg-navy-900 text-white border-navy-900' : 'bg-white border-slate-200 hover:bg-slate-50'
+        }">
+          <div class="text-[11px] font-bold uppercase ${state.lpFilter === 'All' ? 'text-gold-400' : 'text-slate-600'}">All Lesson Plans</div>
+          <div class="text-xl font-extrabold mt-0.5">${scoped.length}</div>
+        </button>
       </div>
 
       ${groups.length === 0 ? `
         <div class="bg-white rounded-2xl border border-dashed border-slate-300 p-10 text-center">
-          <p class="text-sm font-semibold text-slate-600">No lesson plans in this view.</p>
+          <p class="text-sm font-semibold text-slate-600">No lesson plans in "${escapeHtml(state.lpFilter)}".</p>
         </div>
       ` : groups.map(grp => `
         <div class="space-y-3">
@@ -974,7 +1030,7 @@ function renderLessonPlanVetting(container) {
                 <div class="flex flex-wrap items-start justify-between gap-3">
                   <div>
                     <div class="flex items-center gap-2 flex-wrap">
-                      <span class="text-[11px] font-bold px-2.5 py-0.5 rounded-full ${statusBadge[lp.status] || statusBadge.Pending}">${escapeHtml(lp.status)}</span>
+                      <span class="text-[11px] font-bold px-2.5 py-0.5 rounded-full ${statusBadge[lp.status] || statusBadge.Pending}">${lp.status === 'Pending' ? 'Awaiting CI Vetting' : escapeHtml(lp.status)}</span>
                       <span class="text-[11px] font-semibold px-2 py-0.5 rounded bg-indigo-50 text-indigo-800">${escapeHtml(lp.squad)}</span>
                       ${renderCountdownBadge(lp.trainingDate, lp.status)}
                       <span class="text-[11px] font-semibold px-2 py-0.5 rounded bg-slate-100 text-slate-600">v${lp.revisionCount || 1}</span>
@@ -990,6 +1046,12 @@ function renderLessonPlanVetting(container) {
                     <button data-del-lp="${lp.id}" class="del-lp-btn text-xs text-red-500 hover:underline px-2">Delete</button>
                   </div>
                 </div>
+
+                ${isTO && lp.status === 'Pending' ? `
+                  <div class="bg-amber-50 border border-amber-300 text-amber-900 text-xs rounded-xl px-3.5 py-2.5">
+                    <strong>⏳ Awaiting CI Vetting:</strong> CIs have not vetted this lesson plan yet. You can monitor it here or step in to vet below.
+                  </div>
+                ` : ''}
 
                 ${renderChecklist('lessonPlans', lp, LP_CHECKLIST, true)}
                 ${renderRevisionThread(lp)}
