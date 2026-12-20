@@ -8,6 +8,7 @@ import {
 
 let awardPanelOpen = false;
 let showAllShoutouts = false;
+let mobilePickerOpen = false;
 
 // ==========================================
 // BADGE CRITERIA MODAL (INJECTED ONCE)
@@ -83,6 +84,7 @@ function openBadgeInfoModal(badgeId) {
   document.querySelectorAll('.bm-holder-btn').forEach(btn => {
     btn.addEventListener('click', () => {
       state.homeSelectedProfileId = btn.dataset.jumpProfile;
+      mobilePickerOpen = false;
       document.getElementById('badge-info-modal').classList.add('hidden');
       const main = document.getElementById('main-content');
       if (main) renderHomePage(main);
@@ -304,48 +306,73 @@ export function renderHomePage(container) {
           </div>
         ` : `
           <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
-            <!-- Left: Cadet / CL Selector -->
+            <!-- Left: Cadet / CL Selector (Collapsible on mobile, always open on desktop) -->
             <div class="lg:col-span-4 space-y-3">
-              <div class="flex items-center gap-1.5 flex-wrap">
-                ${['All', 'Sec 4', 'Sec 3', 'Sec 2', 'Sec 1'].map(sq => `
-                  <button data-hsq="${sq}" class="hsq-btn px-2.5 py-1 rounded-full text-[11px] font-semibold transition ${
-                    state.homeProfileSquadFilter === sq ? 'bg-navy-900 text-gold-400' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-                  }">${sq}</button>
-                `).join('')}
-              </div>
-              <input
-                type="text"
-                id="home-prof-search"
-                value="${escapeHtml(state.homeProfileSearch)}"
-                placeholder="Find a cadet or senior..."
-                class="w-full border border-slate-300 rounded-lg px-3 py-1.5 text-xs focus:outline-none focus:border-navy-700"
-              />
-              <div class="space-y-1.5 max-h-[460px] overflow-y-auto pr-1">
-                ${filteredProfiles.map(p => {
-                  const badgeCount = Object.keys(p.badges || {}).filter(k => p.badges[k]).length;
-                  const trophyCount = (p.trophies || []).length;
-                  const isSelected = p.id === activeProfile?.id;
-                  const isMe = p.id === myProfileId;
-                  return `
-                    <button data-select-prof="${escapeHtml(p.id)}" class="select-prof-btn w-full text-left rounded-xl p-3 border transition flex items-center justify-between gap-2 ${
-                      isSelected
-                        ? 'bg-navy-900 text-white border-navy-900 shadow-sm'
-                        : 'bg-slate-50 hover:bg-slate-100 border-slate-200 text-navy-900'
-                    }">
-                      <div class="min-w-0">
-                        <div class="text-xs font-bold truncate">
-                          ${escapeHtml(formatRankName(p))}
-                          ${isMe ? `<span class="text-[10px] font-semibold ml-1 ${isSelected ? 'text-gold-400' : 'text-emerald-700'}">(You)</span>` : ''}
+              <!-- Mobile-only Switch Cadet Toggle -->
+              <button
+                type="button"
+                id="mobile-picker-toggle"
+                aria-expanded="${mobilePickerOpen ? 'true' : 'false'}"
+                class="lg:hidden w-full text-left bg-navy-900 text-white rounded-xl p-3.5 border border-navy-800 shadow-sm flex items-center justify-between gap-3 active:scale-[0.99] transition"
+              >
+                <div class="min-w-0">
+                  <div class="text-[10px] font-bold uppercase tracking-wider text-gold-400">Viewing Profile</div>
+                  <div class="text-sm font-bold truncate mt-0.5">
+                    ${activeProfile ? escapeHtml(formatRankName(activeProfile)) : 'Select a cadet'}
+                    ${activeProfile && activeProfile.id === myProfileId ? `<span class="text-[11px] font-semibold text-emerald-300 ml-1">(You)</span>` : ''}
+                  </div>
+                  ${activeProfile ? `<div class="text-[11px] text-slate-300">${escapeHtml(activeProfile.level || activeProfile.role)} • ${escapeHtml(activeProfile.role)}</div>` : ''}
+                </div>
+                <span class="shrink-0 text-xs font-bold bg-white/15 px-3 py-1.5 rounded-lg text-gold-400">
+                  ${mobilePickerOpen ? 'Close ▴' : 'Switch Cadet ▾'}
+                </span>
+              </button>
+
+              <!-- Filter + Search + Cadet List -->
+              <div class="${mobilePickerOpen ? 'block bg-slate-50 border border-slate-200 rounded-xl p-3 lg:bg-transparent lg:border-0 lg:p-0' : 'hidden'} lg:block space-y-3">
+                <div class="flex items-center gap-1.5 flex-wrap">
+                  ${['All', 'Sec 4', 'Sec 3', 'Sec 2', 'Sec 1'].map(sq => `
+                    <button data-hsq="${sq}" class="hsq-btn px-2.5 py-1 rounded-full text-[11px] font-semibold transition ${
+                      state.homeProfileSquadFilter === sq ? 'bg-navy-900 text-gold-400' : 'bg-white lg:bg-slate-100 border border-slate-200 lg:border-0 text-slate-600 hover:bg-slate-200'
+                    }">${sq}</button>
+                  `).join('')}
+                </div>
+                <input
+                  type="text"
+                  id="home-prof-search"
+                  value="${escapeHtml(state.homeProfileSearch)}"
+                  placeholder="Find a cadet or senior..."
+                  class="w-full border border-slate-300 bg-white rounded-lg px-3 py-1.5 text-xs focus:outline-none focus:border-navy-700"
+                />
+                <div class="space-y-1.5 max-h-[50vh] lg:max-h-[460px] overflow-y-auto pr-1">
+                  ${filteredProfiles.length === 0 ? `
+                    <p class="text-xs text-slate-400 text-center py-6">No cadets match your filter.</p>
+                  ` : filteredProfiles.map(p => {
+                    const badgeCount = Object.keys(p.badges || {}).filter(k => p.badges[k]).length;
+                    const trophyCount = (p.trophies || []).length;
+                    const isSelected = p.id === activeProfile?.id;
+                    const isMe = p.id === myProfileId;
+                    return `
+                      <button data-select-prof="${escapeHtml(p.id)}" class="select-prof-btn w-full text-left rounded-xl p-3 border transition flex items-center justify-between gap-2 ${
+                        isSelected
+                          ? 'bg-navy-900 text-white border-navy-900 shadow-sm'
+                          : 'bg-white lg:bg-slate-50 hover:bg-slate-100 border-slate-200 text-navy-900'
+                      }">
+                        <div class="min-w-0">
+                          <div class="text-xs font-bold truncate">
+                            ${escapeHtml(formatRankName(p))}
+                            ${isMe ? `<span class="text-[10px] font-semibold ml-1 ${isSelected ? 'text-gold-400' : 'text-emerald-700'}">(You)</span>` : ''}
+                          </div>
+                          <div class="text-[11px] ${isSelected ? 'text-slate-300' : 'text-slate-500'}">${escapeHtml(p.level || p.role)} • ${escapeHtml(p.role)}</div>
                         </div>
-                        <div class="text-[11px] ${isSelected ? 'text-slate-300' : 'text-slate-500'}">${escapeHtml(p.level || p.role)} • ${escapeHtml(p.role)}</div>
-                      </div>
-                      <div class="text-right shrink-0 text-[11px] font-semibold ${isSelected ? 'text-gold-400' : 'text-slate-500'}">
-                        <div>🎖️ ${badgeCount}</div>
-                        ${trophyCount > 0 ? `<div>🏆 ${trophyCount}</div>` : ''}
-                      </div>
-                    </button>
-                  `;
-                }).join('')}
+                        <div class="text-right shrink-0 text-[11px] font-semibold ${isSelected ? 'text-gold-400' : 'text-slate-500'}">
+                          <div>🎖️ ${badgeCount}</div>
+                          ${trophyCount > 0 ? `<div>🏆 ${trophyCount}</div>` : ''}
+                        </div>
+                      </button>
+                    `;
+                  }).join('')}
+                </div>
               </div>
             </div>
 
@@ -722,6 +749,12 @@ function bindHomeEvents(container, ctx) {
     await batch.commit();
   });
 
+  // Mobile Collapsible Picker Toggle
+  document.getElementById('mobile-picker-toggle')?.addEventListener('click', () => {
+    mobilePickerOpen = !mobilePickerOpen;
+    renderHomePage(container);
+  });
+
   // Profile Squad Filter & Search
   container.querySelectorAll('.hsq-btn').forEach(btn => {
     btn.addEventListener('click', () => {
@@ -742,10 +775,11 @@ function bindHomeEvents(container, ctx) {
     });
   }
 
-  // Select Profile
+  // Select Profile (auto-collapses mobile picker)
   container.querySelectorAll('.select-prof-btn').forEach(btn => {
     btn.addEventListener('click', () => {
       state.homeSelectedProfileId = btn.dataset.selectProf;
+      mobilePickerOpen = false;
       renderHomePage(container);
     });
   });
