@@ -124,6 +124,16 @@ export function formatRankName(user = null) {
   return [rank, display].filter(Boolean).join(' ').trim();
 }
 
+// CI Rank Precedence: SCI > CI > P/CI (within the CI group)
+export function getCIRankOrder(rank = '') {
+  const r = String(rank || '').trim().toUpperCase().replace(/\s+/g, '');
+  if (r.startsWith('P/CI') || r.startsWith('PCI')) return 3;
+  if (r.startsWith('SCI')) return 1;
+  if (r.startsWith('CI')) return 2;
+  return 9;
+}
+
+
 export function escapeHtml(str = '') {
   return String(str)
     .replace(/&/g, '&amp;')
@@ -612,216 +622,280 @@ export function profileIdFromEmail(email = '') {
 }
 
 export const BADGE_CATALOG = [
-  // TIER 1: PINNACLE & PRESTIGE
+  // TIER 1: AWARD BADGES (Slots 9–10)
   {
     id: 'spf_npcc',
+    slot: 9,
     name: 'SPF-NPCC Badge',
     icon: '🌟',
+    image: './badges/spf_npcc.png',
     tier: 1,
-    group: 'Pinnacle',
-    typicalLevel: 'Sec 4',
+    group: 'Award',
+    typicalLevel: 'Sec 4–5',
     criteria: [
-      'Highest national award for NPCC cadets demonstrating exemplary leadership and character.',
-      'Nominated by unit TOs/HOs and assessed by NPCC HQ.',
-      'Strong attendance, proficiency badge record, and service to unit & community.'
+      'Holds minimum rank of Staff Sergeant.',
+      'Passed Physical Fitness Test.',
+      'Good leadership qualities with outstanding contribution both in school unit and at HQ events.',
+      'Obtained the required proficiency badges.'
     ]
   },
   {
     id: 'buc',
+    slot: 10,
     name: 'Best Unit Cadet',
     icon: '🏅',
+    image: './badges/buc.png',
     tier: 1,
-    group: 'Pinnacle',
-    typicalLevel: 'Sec 4',
+    group: 'Award',
+    typicalLevel: 'Sec 3 & above',
     criteria: [
-      'Awarded to top-performing Sec 4 Cadet Leaders in St. Patrick\'s School NPCC.',
-      'Consistently high standards in drills, campcraft, leadership, and unit contribution.'
+      'Holds minimum rank of Corporal.',
+      'Outstanding contribution to school unit.'
+    ]
+  },
+
+  // TIER 2: PROFICIENCY BADGES (Slots 1–8, 15–16)
+  {
+    id: 'drill_class',
+    slot: 1,
+    name: 'Drill Proficiency',
+    icon: '🥾',
+    image: './badges/drill_3rd.png',
+    images: {
+      '3rd Class': './badges/drill_3rd.png',
+      '2nd Class': './badges/drill_2nd.png',
+      '1st Class': './badges/drill_1st.png'
+    },
+    progressive: ['3rd Class', '2nd Class', '1st Class'],
+    tier: 2,
+    group: 'Proficiency',
+    typicalLevel: 'Sec 1 → Sec 3+',
+    criteria: [
+      '3rd Class (Sec 1+): Knowledge of and able to command a squad in basic drill movements.',
+      '2nd Class (Sec 2+): Obtained 3rd Class Drill; able to command advanced foot drills, baton drills, and basic rifle drills.',
+      '1st Class (Sec 3+): Obtained 2nd Class Drill; knowledge of advanced rifle drills and able to organise and conduct a parade and/or muster parade.'
     ]
   },
   {
-    id: 'drill_1st',
-    name: '1st Class Drill',
-    icon: '🎖️',
-    tier: 1,
-    group: 'Pinnacle',
-    typicalLevel: 'Sec 3–4',
+    id: 'law_enforcement',
+    slot: 2,
+    name: 'Law & Enforcement',
+    icon: '⚖️',
+    image: './badges/police_procedures.png',
+    images: {
+      'Police Procedures': './badges/police_procedures.png',
+      'Basic Law': './badges/basic_law.png'
+    },
+    progressive: ['Police Procedures', 'Basic Law'],
+    tier: 2,
+    group: 'Proficiency',
+    typicalLevel: 'Sec 1 → Sec 2',
     criteria: [
-      'Pass the NPCC HQ 1st Class Drill assessment with high precision and command bearing.',
-      'Demonstrate mastery of foot drills, rifle/cane drills (where applicable), and squad command.'
+      'Police Procedures / PK1 (Sec 1): Completed the PK1 / Police Procedures course.',
+      'Basic Law / PK2 (Sec 2): Obtained PK1 badge, completed PK2 / Basic Law course, and passed the test conducted.'
+    ]
+  },
+  {
+    id: 'road_civil_defence',
+    slot: 3,
+    name: 'Road Safety / Civil Defence',
+    icon: '🚦',
+    image: './badges/road_safety.png',
+    images: {
+      'Road Safety': './badges/road_safety.png',
+      'Civil Defence': './badges/civil_defence.png'
+    },
+    progressive: ['Road Safety', 'Civil Defence'],
+    tier: 2,
+    group: 'Proficiency',
+    typicalLevel: 'Sec 1 → Sec 2',
+    criteria: [
+      'Road Safety (Sec 1): Attended Road Safety Training at Road Safety Community Park and passed the test conducted.',
+      'Civil Defence (Sec 2): Completed the Civil Defence Course.'
+    ]
+  },
+  {
+    id: 'community_policing',
+    slot: 4,
+    name: 'CP / CSSP / Cybercrime / PYA',
+    icon: '🛡️',
+    image: './badges/crime_prev.png',
+    images: {
+      'Crime Prevention': './badges/crime_prev.png',
+      'CSSP': './badges/cssp.png',
+      'Cybercrime Prevention': './badges/cybercrime.png',
+      'PYA': './badges/pya.png'
+    },
+    progressive: ['Crime Prevention', 'CSSP', 'Cybercrime Prevention', 'PYA'],
+    tier: 2,
+    group: 'Proficiency',
+    typicalLevel: 'Sec 1 → Sec 3+',
+    criteria: [
+      'Crime Prevention (Sec 1): Passed crime prevention test conducted by school.',
+      'CSSP (Sec 2+): Obtained CP badge and completed CSSP project as per requirement.',
+      'Cybercrime Prevention: Completed the SPF Cybercrime Prevention module and requirements.',
+      'PYA (Sec 3+): Obtained prerequisite badge and completed Police Youth Ambassador project as per requirement.'
     ]
   },
   {
     id: 'marksman',
-    name: 'Marksman',
+    slot: 5,
+    name: 'Marksmanship',
     icon: '🎯',
-    tier: 1,
-    group: 'Pinnacle',
-    typicalLevel: 'Sec 2–4',
-    criteria: [
-      'Achieve the qualifying Marksman score during the official NPCC .22 Revolver / Air Pistol shoot at HTA.',
-      'Observe strict range safety and weapon handling discipline.'
-    ]
-  },
-
-  // TIER 2: STANDARD PROFICIENCIES — POLICING & COMMUNITY
-  {
-    id: 'crime_prev',
-    name: 'Crime Prevention',
-    icon: '🛡️',
+    image: './badges/marksman.png',
     tier: 2,
-    group: 'Policing & Community',
-    typicalLevel: 'Sec 1–2',
+    group: 'Proficiency',
+    typicalLevel: 'Sec 3',
     criteria: [
-      'Complete the Crime Prevention course and quiz.',
-      'Apply crime prevention awareness in unit or school outreach.'
+      'Obtained at least 75% of total scores at the .22 revolver classification shoot.'
     ]
   },
   {
-    id: 'sgsecure',
-    name: 'SGSecure',
-    icon: '🇸🇬',
-    tier: 2,
-    group: 'Policing & Community',
-    typicalLevel: 'Sec 1–2',
-    criteria: [
-      'Complete the SGSecure module (Run, Hide, Tell & Press, Tie, Tell).',
-      'Demonstrate readiness to respond during emergencies.'
-    ]
-  },
-  {
-    id: 'pya',
-    name: 'Police Youth Ambassador',
-    icon: '🤝',
-    tier: 2,
-    group: 'Policing & Community',
-    typicalLevel: 'Sec 2–3',
-    criteria: [
-      'Participate in community policing or crime-prevention outreach with NPC officers.',
-      'Complete PYA reflection and project deliverables.'
-    ]
-  },
-  {
-    id: 'cybercrime',
-    name: 'Cybercrime Prevention',
-    icon: '💻',
-    tier: 2,
-    group: 'Policing & Community',
-    typicalLevel: 'Sec 2',
-    criteria: [
-      'Complete the anti-scam and cybercrime prevention module.',
-      'Share cyber-safety tips with peers or family.'
-    ]
-  },
-  {
-    id: 'sana',
-    name: 'Anti-Drug (SANA)',
-    icon: '🚫',
-    tier: 2,
-    group: 'Policing & Community',
-    typicalLevel: 'Sec 2',
-    criteria: [
-      'Complete the SANA anti-drug abuse awareness course and assessment.'
-    ]
-  },
-
-  // TIER 2: OUTDOOR & HARD SKILLS
-  {
-    id: 'campcraft',
-    name: 'Campcraft',
+    id: 'campcraft_atc',
+    slot: 6,
+    name: 'Campcraft / ATC',
     icon: '⛺',
+    image: './badges/campcraft.png',
+    images: {
+      'Campcraft': './badges/campcraft.png',
+      'ATC': './badges/atc.png'
+    },
+    progressive: ['Campcraft', 'ATC'],
     tier: 2,
-    group: 'Outdoor & Skills',
-    typicalLevel: 'Sec 1–2',
+    group: 'Proficiency',
+    typicalLevel: 'Sec 1 → Sec 2',
     criteria: [
-      'Demonstrate required knots, lashings, and tent-pitching skills.',
-      'Pass unit campcraft practical assessment.'
+      'Campcraft (Sec 1+): Able to tie all 8 basic knots, know all parts of, and pitch a 4-man tent.',
+      'ATC (Sec 2): Attended Adventure Training Camp with at least 75% attendance.'
     ]
   },
   {
-    id: 'shooting',
-    name: 'Revolver / Shooting',
-    icon: '🔫',
+    id: 'cpib_sana',
+    slot: 7,
+    name: 'CPIB / SANA',
+    icon: '🚫',
+    image: './badges/cpib.png',
+    images: {
+      'CPIB': './badges/cpib.png',
+      'SANA': './badges/sana.png'
+    },
+    progressive: ['CPIB', 'SANA'],
     tier: 2,
-    group: 'Outdoor & Skills',
-    typicalLevel: 'Sec 2–3',
+    group: 'Proficiency',
+    typicalLevel: 'Sec 2',
     criteria: [
-      'Complete weapon safety briefing and live-firing classification shoot at HTA.'
+      'CPIB (Anti-Corruption): Completed the CPIB anti-corruption module and requirements.',
+      'SANA (Sec 2): Completed SANA course, passed test conducted, and completed practical assignments as required by SANA HQ.'
+    ]
+  },
+  {
+    id: 'csi',
+    slot: 8,
+    name: 'Crime Scene Investigation',
+    icon: '🔍',
+    image: './badges/csi.png',
+    tier: 2,
+    group: 'Proficiency',
+    typicalLevel: 'Sec 3',
+    criteria: [
+      'Obtained PK1 and PK2 badges.',
+      'Attended the Crime Scene Investigation (CSI) course.'
+    ]
+  },
+  {
+    id: 'hfs',
+    slot: 15,
+    name: 'Home Front Security',
+    icon: '🇸🇬',
+    image: './badges/hfs.png',
+    tier: 2,
+    group: 'Proficiency',
+    typicalLevel: 'Sec 3',
+    criteria: [
+      'Attended the Homefront Security (HFS) course.',
+      'Passed the test conducted.'
+    ]
+  },
+  {
+    id: 'total_defence',
+    slot: 16,
+    name: 'Total Defence',
+    icon: '🦁',
+    image: './badges/td_bronze.png',
+    images: {
+      'Bronze': './badges/td_bronze.png',
+      'Silver': './badges/td_silver.png',
+      'Gold': './badges/td_gold.png'
+    },
+    progressive: ['Bronze', 'Silver', 'Gold'],
+    tier: 2,
+    group: 'Proficiency',
+    typicalLevel: 'Sec 1 → Sec 3+',
+    criteria: [
+      'Bronze (Sec 1+): Passed Total Defence test conducted by school unit.',
+      'Silver (Sec 2+): Completed Total Defence project as required.',
+      'Gold (Sec 3+): Completed Total Defence project as required.'
+    ]
+  },
+
+  // TIER 2: ENRICHMENT BADGES (Slots 11–14)
+  {
+    id: 'swimming',
+    slot: 11,
+    name: 'Swimming',
+    icon: '🏊',
+    image: './badges/swimming.png',
+    tier: 2,
+    group: 'Enrichment',
+    typicalLevel: 'Sec 1 & above',
+    criteria: [
+      'Obtained Swimming (Bronze) certification from NASSA or SwimSafer (Bronze).'
+    ]
+  },
+  {
+    id: 'kayaking',
+    slot: 12,
+    name: 'Kayaking',
+    icon: '🛶',
+    image: './badges/kayaking_1star.png',
+    images: {
+      '1-Star': './badges/kayaking_1star.png',
+      '2-Star': './badges/kayaking_2star.png'
+    },
+    progressive: ['1-Star', '2-Star'],
+    tier: 2,
+    group: 'Enrichment',
+    typicalLevel: 'Sec 1 & above',
+    criteria: [
+      '1-Star: Obtained Kayaking 1-Star certification (for land cadets).',
+      '2-Star: Obtained Kayaking 2-Star certification.'
     ]
   },
   {
     id: 'first_aid',
+    slot: 13,
     name: 'First Aid',
     icon: '🩹',
+    image: './badges/first_aid.png',
     tier: 2,
-    group: 'Outdoor & Skills',
-    typicalLevel: 'Sec 2–3',
+    group: 'Enrichment',
+    typicalLevel: 'Sec 2 & above',
     criteria: [
-      'Pass basic first aid practical and theory test (bandaging, CPR/AED awareness).'
+      'Obtained First Aid certification.'
     ]
   },
   {
-    id: 'road_safety',
-    name: 'Road Safety',
-    icon: '🚦',
+    id: 'lifesaving',
+    slot: 14,
+    name: 'Life Saving',
+    icon: '🛟',
+    image: './badges/lifesaving.png',
     tier: 2,
-    group: 'Outdoor & Skills',
-    typicalLevel: 'Sec 1–2',
+    group: 'Enrichment',
+    typicalLevel: 'Sec 3 & above',
     criteria: [
-      'Complete the Road Safety Park / Traffic Police road safety module.'
-    ]
-  },
-  {
-    id: 'civil_defence',
-    name: 'Civil Defence',
-    icon: '🚒',
-    tier: 2,
-    group: 'Outdoor & Skills',
-    typicalLevel: 'Sec 2',
-    criteria: [
-      'Complete SCDF Civil Defence emergency preparedness training.'
-    ]
-  },
-
-  // TIER 2: PROGRESSIVE LEVEL-UP BADGES (ONE SLOT UPGRADES IN PLACE)
-  {
-    id: 'total_defence',
-    name: 'Total Defence',
-    icon: '🦁',
-    tier: 2,
-    group: 'National Education & Drill',
-    progressive: ['Bronze', 'Silver', 'Gold'],
-    typicalLevel: 'Sec 1 → Sec 3',
-    criteria: [
-      'Bronze (Sec 1): Complete introductory Total Defence module.',
-      'Silver (Sec 2): Participate in NE / community resilience activity.',
-      'Gold (Sec 3): Lead or organize a Total Defence advocacy initiative.'
-    ]
-  },
-  {
-    id: 'drill_class',
-    name: 'Drill Proficiency',
-    icon: '🥾',
-    tier: 2,
-    group: 'National Education & Drill',
-    progressive: ['3rd Class', '2nd Class'],
-    typicalLevel: 'Sec 1 → Sec 3',
-    criteria: [
-      '3rd Class: Pass Sec 1/2 basic foot drill standards.',
-      '2nd Class: Pass intermediate foot drills & squad command standards.',
-      'Note: 1st Class Drill is showcased in Tier 1 Pinnacle Honours.'
-    ]
-  },
-  {
-    id: 'atc_stc',
-    name: 'Adventure / Survival Camp',
-    icon: '🧭',
-    tier: 2,
-    group: 'National Education & Drill',
-    progressive: ['ATC', 'STC'],
-    typicalLevel: 'Sec 2 → Sec 3',
-    criteria: [
-      'ATC (Sec 2): Complete the Adventure Training Camp at Pulau Ubin.',
-      'STC (Sec 3): Complete the Survival Training Camp and leadership challenges.'
+      'At least 14 years old.',
+      'Successfully completed a life-saving course.'
     ]
   }
 ];

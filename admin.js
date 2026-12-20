@@ -1,5 +1,5 @@
 import { doc, getDoc, setDoc, updateDoc, deleteDoc, writeBatch, serverTimestamp } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
-import { db, state, escapeHtml, parseBirthdayToMMDD, formatBirthdayMMDD, profileIdFromEmail, showConfirm, showAlert, showPrompt } from "./core.js";
+import { db, state, escapeHtml, parseBirthdayToMMDD, formatBirthdayMMDD, profileIdFromEmail, showConfirm, showAlert, showPrompt, getCIRankOrder } from "./core.js";
 
 const MONTHS = [
   { val: '01', label: 'Jan' }, { val: '02', label: 'Feb' }, { val: '03', label: 'Mar' },
@@ -65,6 +65,7 @@ export function renderAdminPanel(container) {
 
   const sortedAll = [...state.allUsers].sort((a, b) =>
     (roleOrder[a.role] || 9) - (roleOrder[b.role] || 9) ||
+    (a.role === 'CI' && b.role === 'CI' ? getCIRankOrder(a.rank) - getCIRankOrder(b.rank) : 0) ||
     (levelOrder[a.level || 'N/A'] || 9) - (levelOrder[b.level || 'N/A'] || 9) ||
     (a.name || '').localeCompare(b.name || '')
   );

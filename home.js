@@ -3,7 +3,7 @@ import {
   db, state, escapeHtml, todayISO, daysUntil, isPastDate, formatDate,
   getUpcomingBirthdays, getPendingActionItemsForRole, isTaskAssignedToUser,
   navigateTo, profileIdFromEmail, BADGE_CATALOG, TROPHY_PRESETS,
-  showConfirm, showAlert, showPrompt, getDisplayName, formatRankName
+  showConfirm, showAlert, showPrompt, getDisplayName, formatRankName, getCIRankOrder
 } from "./core.js";
 
 let awardPanelOpen = false;
@@ -20,7 +20,52 @@ function trophyGroupOrder(p) {
 
 function compareTrophyProfiles(a, b) {
   return trophyGroupOrder(a) - trophyGroupOrder(b) ||
+    (a?.role === 'CI' && b?.role === 'CI' ? getCIRankOrder(a.rank) - getCIRankOrder(b.rank) : 0) ||
     getDisplayName(a).localeCompare(getDisplayName(b));
+}
+
+// Backward-compatible lookup so previously saved legacy badge keys still display seamlessly
+function getEarnedBadgeValue(earnedBadges = {}, badge) {
+  if (!earnedBadges || !badge) return null;
+  if (earnedBadges[badge.id]) return earnedBadges[badge.id];
+  switch (badge.id) {
+    case 'drill_class':
+      return earnedBadges.drill_1st ? '1st Class' : null;
+    case 'road_civil_defence':
+      return earnedBadges.civil_defence ? 'Civil Defence' : (earnedBadges.road_safety ? 'Road Safety' : null);
+    case 'community_policing':
+      if (earnedBadges.pya) return 'PYA';
+      if (earnedBadges.cybercrime) return 'Cybercrime Prevention';
+      if (earnedBadges.cssp) return 'CSSP';
+      if (earnedBadges.crime_prev) return 'Crime Prevention';
+      return null;
+    case 'campcraft_atc':
+      if (earnedBadges.atc_stc) return 'ATC';
+      if (earnedBadges.campcraft) return 'Campcraft';
+      return null;
+    case 'cpib_sana':
+      return earnedBadges.sana ? 'SANA' : (earnedBadges.cpib ? 'CPIB' : null);
+    case 'hfs':
+      return earnedBadges.sgsecure ? 'Earned' : null;
+    default:
+      return null;
+  }
+}
+
+function getBadgeImageUrl(badge, earnedVal = null) {
+  if (!badge) return '';
+  if (badge.images && earnedVal && badge.images[earnedVal]) {
+    return badge.images[earnedVal];
+  }
+  return badge.image || '';
+}
+
+function renderBadgeVisual(badge, earnedVal = null, sizeClass = 'w-10 h-10', emojiClass = 'text-2xl') {
+  const src = getBadgeImageUrl(badge, earnedVal);
+  if (!src) {
+    return `<span class="${emojiClass} leading-none">${badge.icon}</span>`;
+  }
+  return `<img src="${escapeHtml(src)}" alt="${escapeHtml(badge.name)}" class="${sizeClass} object-contain shrink-0" onerror="this.classList.add('hidden');this.nextElementSibling.classList.remove('hidden');" /><span class="hidden ${emojiClass} leading-none">${badge.icon}</span>`;
 }
 
 function trophySubLabel(p) {
@@ -75,12 +120,13 @@ function openBadgeInfoModal(badgeId) {
 
   const cadetProfiles = state.allProfiles.filter(p => TROPHY_ROLES.includes(p.role));
   const holders = cadetProfiles
-    .filter(p => p.badges && p.badges[badge.id])
+    .filter(p => !!getEarnedBadgeValue(p.badges, badge))
     .sort(compareTrophyProfiles);
 
-  document.getElementById('bm-icon').textContent = badge.icon;
+  const bmIconEl = document.getElementById('bm-icon');
+  bmIconEl.innerHTML = renderBadgeVisual(badge, null, 'w-10 h-10', 'text-2xl');
   document.getElementById('bm-title').textContent = badge.name;
-  document.getElementById('bm-sub').textContent = `${badge.tier === 1 ? 'Tier 1 • Pinnacle Honour' : badge.group} • Typical: ${badge.typicalLevel}`;
+  document.getElementById('bm-sub').textContent = `${badge.tier === 1 ? 'Tier 1 • Award Badge' : badge.group} • Slot #${badge.slot || ''} • Typical: ${badge.typicalLevel}`;
 
   document.getElementById('bm-body').innerHTML = `
     <div>
@@ -97,7 +143,7 @@ function openBadgeInfoModal(badgeId) {
       ` : `
         <div class="flex flex-wrap gap-1.5">
           ${holders.map(h => {
-            const val = h.badges[badge.id];
+            const val = getEarnedBadgeValue(h.badges, badge);
             const lvlSuffix = typeof val === 'string' && val !== 'Earned' ? ` (${val})` : '';
             return `
               <button data-jump-profile="${escapeHtml(h.id)}" class="bm-holder-btn text-xs bg-slate-100 hover:bg-emerald-50 hover:text-emerald-900 border border-slate-200 px-2.5 py-1 rounded-lg transition">
@@ -382,7 +428,7 @@ export function renderHomePage(container) {
                   ${filteredProfiles.length === 0 ? `
                     <p class="text-xs text-slate-400 text-center py-6">No cadets match your filter.</p>
                   ` : filteredProfiles.map(p => {
-                    const badgeCount = Object.keys(p.badges || {}).filter(k => p.badges[k]).length;
+                    const badgeCount = BADGE_CATALOG.filter(b => !!getEarnedBadgeValue(p.badges, b)).length;
                     const trophyCount = (p.trophies || []).length;
                     const isSelected = p.id === activeProfile?.id;
                     const isMe = p.id === myProfileId;
@@ -523,10 +569,10 @@ export function renderHomePage(container) {
 function renderProfileTrophyCase(p, isCommand, isInstructor, isMe) {
   const earnedBadges = p.badges || {};
   const tier1 = BADGE_CATALOG.filter(b => b.tier === 1);
-  const tier2Groups = ['Policing & Community', 'Outdoor & Skills', 'National Education & Drill'];
+  const tier2Groups = ['Proficiency', 'Enrichment'];
   const trophies = [...(p.trophies || [])].sort((a, b) => (b.awardedAtMs || 0) - (a.awardedAtMs || 0));
 
-  const earnedCount = BADGE_CATALOG.filter(b => earnedBadges[b.id]).length;
+  const earnedCount = BADGE_CATALOG.filter(b => !!getEarnedBadgeValue(earnedBadges, b)).length;
 
   return `
     <div class="border border-slate-200 rounded-2xl p-5 bg-slate-50/40 space-y-5">
@@ -549,20 +595,21 @@ function renderProfileTrophyCase(p, isCommand, isInstructor, isMe) {
       <!-- TIER 1: PINNACLE & PRESTIGE SPOTLIGHT -->
       <div class="space-y-2.5">
         <div class="flex items-center justify-between">
-          <h4 class="text-xs font-extrabold uppercase tracking-wide text-amber-800">🌟 Tier 1 — Pinnacle & Prestige Honours</h4>
+          <h4 class="text-xs font-extrabold uppercase tracking-wide text-amber-800">🌟 Tier 1 — Award Badges</h4>
           <span class="text-[10px] text-slate-400">Tap any badge for criteria</span>
         </div>
         <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
           ${tier1.map(b => {
-            const earned = !!earnedBadges[b.id];
+            const val = getEarnedBadgeValue(earnedBadges, b);
+            const earned = !!val;
             return `
-              <button data-badge-info="${b.id}" class="badge-info-btn text-center rounded-xl p-3 border transition ${
+              <button data-badge-info="${b.id}" class="badge-info-btn flex flex-col items-center justify-center text-center rounded-xl p-3 border transition ${
                 earned
                   ? 'bg-gradient-to-b from-amber-50 to-yellow-50/70 border-gold-400 shadow-sm hover:shadow'
                   : 'bg-white/60 border-slate-200 opacity-50 hover:opacity-80 grayscale'
               }">
-                <div class="text-2xl">${b.icon}</div>
-                <div class="text-xs font-bold text-navy-900 mt-1 leading-tight">${escapeHtml(b.name)}</div>
+                <div class="flex items-center justify-center h-12">${renderBadgeVisual(b, val, 'w-12 h-12', 'text-3xl')}</div>
+                <div class="text-xs font-bold text-navy-900 mt-1.5 leading-tight">${escapeHtml(b.name)}</div>
                 <div class="text-[10px] font-semibold mt-0.5 ${earned ? 'text-amber-700' : 'text-slate-400'}">
                   ${earned ? '✓ Earned' : 'Locked'}
                 </div>
@@ -574,28 +621,28 @@ function renderProfileTrophyCase(p, isCommand, isInstructor, isMe) {
 
       <!-- TIER 2: STANDARD PROFICIENCY BADGES (CLUSTERED + PROGRESSIVE SLOTS) -->
       <div class="space-y-3">
-        <h4 class="text-xs font-extrabold uppercase tracking-wide text-navy-800">🎖️ Tier 2 — Uniform Proficiency Badges</h4>
+        <h4 class="text-xs font-extrabold uppercase tracking-wide text-navy-800">🎖️ Tier 2 — Proficiency & Enrichment Badges</h4>
         <div class="space-y-3">
           ${tier2Groups.map(grp => {
             const grpBadges = BADGE_CATALOG.filter(b => b.tier === 2 && b.group === grp);
             return `
               <div>
                 <div class="text-[11px] font-bold text-slate-500 mb-1.5">${escapeHtml(grp)}</div>
-                <div class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-2">
+                <div class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2">
                   ${grpBadges.map(b => {
-                    const val = earnedBadges[b.id];
+                    const val = getEarnedBadgeValue(earnedBadges, b);
                     const earned = !!val;
                     const levelTag = typeof val === 'string' && val !== 'Earned' ? val : (earned ? 'Earned' : '');
                     return `
-                      <button data-badge-info="${b.id}" class="badge-info-btn text-left rounded-xl p-2.5 border transition flex items-center gap-2 ${
+                      <button data-badge-info="${b.id}" class="badge-info-btn text-left rounded-xl p-2.5 border transition flex items-center gap-2.5 ${
                         earned
                           ? 'bg-white border-emerald-300 shadow-sm hover:border-emerald-400'
                           : 'bg-slate-100/70 border-slate-200 opacity-55 hover:opacity-85 grayscale'
                       }">
-                        <span class="text-lg shrink-0">${b.icon}</span>
+                        <div class="flex items-center justify-center w-9 h-9 shrink-0">${renderBadgeVisual(b, val, 'w-9 h-9', 'text-xl')}</div>
                         <div class="min-w-0">
-                          <div class="text-[11px] font-bold text-navy-900 leading-tight truncate">${escapeHtml(b.name)}</div>
-                          <div class="text-[10px] font-semibold ${earned ? 'text-emerald-700' : 'text-slate-400'}">
+                          <div class="text-[11px] font-bold text-navy-900 leading-tight truncate" title="${escapeHtml(b.name)}">${escapeHtml(b.name)}</div>
+                          <div class="text-[10px] font-semibold truncate ${earned ? 'text-emerald-700' : 'text-slate-400'}">
                             ${earned ? `✓ ${escapeHtml(levelTag)}` : (b.progressive ? b.progressive[0] : 'Not yet')}
                           </div>
                         </div>
@@ -688,11 +735,14 @@ function renderInstructorAwardPanel(trophyProfiles, isCommand) {
               <div class="sm:col-span-2">
                 <label class="block text-[11px] font-semibold text-slate-700 mb-1">Select Uniform Badge</label>
                 <select id="aw-badge-id" class="w-full border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs bg-white">
-                  <optgroup label="Tier 1 — Pinnacle">
+                  <optgroup label="Tier 1 — Award Badges">
                     ${BADGE_CATALOG.filter(b => b.tier === 1).map(b => `<option value="${b.id}">${b.icon} ${escapeHtml(b.name)}</option>`).join('')}
                   </optgroup>
-                  <optgroup label="Tier 2 — Proficiencies">
-                    ${BADGE_CATALOG.filter(b => b.tier === 2).map(b => `<option value="${b.id}">${b.icon} ${escapeHtml(b.name)}${b.progressive ? ` (${b.progressive.join(' / ')})` : ''}</option>`).join('')}
+                  <optgroup label="Tier 2 — Proficiency">
+                    ${BADGE_CATALOG.filter(b => b.group === 'Proficiency').map(b => `<option value="${b.id}">${b.icon} ${escapeHtml(b.name)}${b.progressive ? ` (${b.progressive.join(' / ')})` : ''}</option>`).join('')}
+                  </optgroup>
+                  <optgroup label="Tier 2 — Enrichment">
+                    ${BADGE_CATALOG.filter(b => b.group === 'Enrichment').map(b => `<option value="${b.id}">${b.icon} ${escapeHtml(b.name)}${b.progressive ? ` (${b.progressive.join(' / ')})` : ''}</option>`).join('')}
                   </optgroup>
                 </select>
               </div>
