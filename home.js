@@ -9,6 +9,51 @@ import {
 let awardPanelOpen = false;
 let showAllShoutouts = false;
 let mobilePickerOpen = false;
+let igActiveAccount = 'spsnpcc';
+let igSlideIndex = { spsnpcc: 0, npcc_hq: 0 };
+let igAutoRotate = true;
+let igPausedHover = false;
+let igTimer = null;
+let igManageOpen = false;
+
+const IG_ACCOUNTS = {
+  spsnpcc: {
+    key: 'spsnpcc',
+    handle: '@spsnpcc',
+    url: 'https://www.instagram.com/spsnpcc/',
+    hint: 'Featured unit posts & reels'
+  },
+  npcc_hq: {
+    key: 'npcc_hq',
+    handle: '@npcc_hq',
+    url: 'https://www.instagram.com/npcc_hq/',
+    hint: 'Tip: keep the latest 3 HQ posts'
+  }
+};
+
+function clearIgTimer() {
+  if (igTimer) { clearInterval(igTimer); igTimer = null; }
+}
+
+function parseInstagramUrl(raw = '') {
+  const s = String(raw || '').trim();
+  const m = s.match(/^https?:\/\/(?:www\.)?instagram\.com\/(?:[A-Za-z0-9._]+\/)?(p|reel|reels|tv)\/([A-Za-z0-9_-]+)/i);
+  if (!m) return null;
+  const rawType = m[1].toLowerCase();
+  const type = rawType === 'reels' ? 'reel' : rawType;
+  const shortcode = m[2];
+  return {
+    type,
+    shortcode,
+    url: `https://www.instagram.com/${type}/${shortcode}/`,
+    embedUrl: `https://www.instagram.com/${type}/${shortcode}/embed/captioned/`
+  };
+}
+
+function getIgPosts(accountKey) {
+  const arr = state.unitHome?.instagram?.[accountKey];
+  return Array.isArray(arr) ? arr : [];
+}
 
 const TROPHY_ROLES = ['Cadet', 'CL', 'CI'];
 
@@ -557,10 +602,302 @@ export function renderHomePage(container) {
           ` : ''}
         </section>
       </div>
+
+      <!-- 5. INSTAGRAM HIGHLIGHTS (@spsnpcc & @npcc_hq) -->
+      ${renderInstagramSection(isInstructor)}
     </div>
   `;
 
   bindHomeEvents(container, { isInstructor, myProfileId, quietTargetTab, quietCount, trophyProfiles, activeProfile, poll });
+}
+
+// ==========================================
+// INSTAGRAM HIGHLIGHTS CAROUSEL (@spsnpcc & @npcc_hq)
+// ==========================================
+function renderInstagramSection(isInstructor) {
+  const acct = IG_ACCOUNTS[igActiveAccount] || IG_ACCOUNTS.spsnpcc;
+  const posts = getIgPosts(acct.key);
+  const spsCount = getIgPosts('spsnpcc').length;
+  const hqCount = getIgPosts('npcc_hq').length;
+
+  let idx = igSlideIndex[acct.key] || 0;
+  if (posts.length === 0) idx = 0;
+  else if (idx >= posts.length) idx = 0;
+  igSlideIndex[acct.key] = idx;
+  const current = posts[idx] || null;
+  const embedSrc = current
+    ? (current.embedUrl || `https://www.instagram.com/${current.type === 'reel' ? 'reel' : current.type === 'tv' ? 'tv' : 'p'}/${current.shortcode}/embed/captioned/`)
+    : '';
+
+  return `
+    <section id="ig-highlights-section" class="bg-white rounded-2xl shadow-sm border border-slate-200 p-6 space-y-4">
+      <div class="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h3 class="text-base font-bold text-navy-900">📸 Instagram Highlights</h3>
+          <p class="text-xs text-slate-500">Catch the latest moments from <strong>@spsnpcc</strong> and updates from <strong>@npcc_hq</strong>.</p>
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+          <a href="${IG_ACCOUNTS.spsnpcc.url}" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-lg bg-gradient-to-r from-fuchsia-600 via-pink-600 to-amber-500 hover:opacity-95 text-white shadow-xs transition">
+            <span>Follow @spsnpcc</span><span aria-hidden="true">↗</span>
+          </a>
+          <a href="${IG_ACCOUNTS.npcc_hq.url}" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-navy-900 border border-slate-200 transition">
+            <span>@npcc_hq</span><span aria-hidden="true">↗</span>
+          </a>
+        </div>
+      </div>
+
+      <!-- Account Switcher Pills -->
+      <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+        <div class="inline-flex bg-slate-100 p-1 rounded-xl gap-1">
+          <button type="button" data-ig-acct="spsnpcc" class="ig-acct-btn px-3 py-1.5 rounded-lg text-xs font-bold transition ${
+            acct.key === 'spsnpcc' ? 'bg-navy-900 text-gold-400 shadow-xs' : 'text-slate-600 hover:text-navy-900'
+          }">@spsnpcc (${spsCount})</button>
+          <button type="button" data-ig-acct="npcc_hq" class="ig-acct-btn px-3 py-1.5 rounded-lg text-xs font-bold transition ${
+            acct.key === 'npcc_hq' ? 'bg-navy-900 text-gold-400 shadow-xs' : 'text-slate-600 hover:text-navy-900'
+          }">@npcc_hq (${hqCount})</button>
+        </div>
+        <span class="text-[11px] text-slate-400">${escapeHtml(acct.hint)}</span>
+      </div>
+
+      <!-- Carousel Stage -->
+      <div id="ig-carousel-stage" class="space-y-3">
+        ${posts.length === 0 ? `
+          <div class="border border-dashed border-slate-200 rounded-xl p-8 text-center space-y-2 bg-slate-50/50">
+            <p class="text-xs font-semibold text-slate-600">No featured posts added for ${escapeHtml(acct.handle)} yet.</p>
+            <p class="text-[11px] text-slate-400">${isInstructor ? 'Use the Manage Featured Posts panel below to paste an Instagram post or reel link.' : 'Check back soon, or visit Instagram directly.'}</p>
+            <div class="pt-1">
+              <a href="${acct.url}" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1 text-xs font-semibold text-navy-700 hover:underline">
+                Open ${escapeHtml(acct.handle)} on Instagram ↗
+              </a>
+            </div>
+          </div>
+        ` : `
+          <div class="max-w-md mx-auto">
+            <div class="rounded-xl overflow-hidden border border-slate-200 bg-slate-50 shadow-xs">
+              <iframe
+                id="ig-embed-frame"
+                src="${escapeHtml(embedSrc)}"
+                class="w-full h-[480px] sm:h-[540px] bg-white block"
+                frameborder="0"
+                scrolling="yes"
+                allowtransparency="true"
+                loading="lazy"
+                title="Instagram post from ${escapeHtml(acct.handle)}"
+              ></iframe>
+            </div>
+            <div class="flex items-center justify-between gap-2 mt-2 px-0.5 text-[11px] text-slate-500">
+              <span id="ig-post-meta" class="truncate">
+                ${current.label ? `<strong class="text-navy-900">${escapeHtml(current.label)}</strong> • ` : ''}Post ${idx + 1} of ${posts.length}
+              </span>
+              <a id="ig-open-link" href="${escapeHtml(current.url || acct.url)}" target="_blank" rel="noopener noreferrer" class="font-semibold text-navy-700 hover:underline shrink-0">
+                Open on Instagram ↗
+              </a>
+            </div>
+          </div>
+
+          ${posts.length > 1 ? `
+            <div class="flex flex-wrap items-center justify-center gap-3 pt-1">
+              <button type="button" id="ig-prev-btn" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-100 hover:bg-slate-200 text-navy-900 border border-slate-200 transition">‹ Prev</button>
+              <div id="ig-dots" class="flex items-center gap-1.5">
+                ${posts.map((_, i) => `
+                  <button type="button" data-ig-dot="${i}" aria-label="Go to post ${i + 1}" class="ig-dot-btn h-2 rounded-full transition-all ${
+                    i === idx ? 'w-5 bg-navy-900' : 'w-2 bg-slate-300 hover:bg-slate-400'
+                  }"></button>
+                `).join('')}
+              </div>
+              <button type="button" id="ig-next-btn" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-100 hover:bg-slate-200 text-navy-900 border border-slate-200 transition">Next ›</button>
+              <button type="button" id="ig-play-btn" class="px-2.5 py-1.5 rounded-lg text-[11px] font-semibold text-slate-600 hover:text-navy-900 hover:bg-slate-100 transition" title="Toggle auto-rotate">
+                ${igAutoRotate ? '⏸ Pause' : '▶ Auto'}
+              </button>
+            </div>
+          ` : ''}
+        `}
+      </div>
+
+      ${isInstructor ? `
+        <details id="ig-manage-details" ${igManageOpen ? 'open' : ''} class="border-t border-slate-100 pt-3">
+          <summary class="cursor-pointer text-xs font-bold text-navy-700 hover:underline">➕ Manage ${escapeHtml(acct.handle)} Featured Posts (TO / HO / CI)</summary>
+          <div class="mt-3 space-y-3">
+            <form id="ig-add-form" class="grid grid-cols-1 sm:grid-cols-12 gap-2">
+              <input type="url" id="ig-url-input" required placeholder="Paste Instagram post or reel URL..." class="sm:col-span-6 border border-slate-300 rounded-lg px-3 py-2 text-xs focus:outline-none focus:border-navy-700" />
+              <input type="text" id="ig-label-input" maxlength="60" placeholder="Short label (optional, e.g. ATC 2026)" class="sm:col-span-4 border border-slate-300 rounded-lg px-3 py-2 text-xs focus:outline-none focus:border-navy-700" />
+              <button type="submit" class="sm:col-span-2 bg-navy-800 hover:bg-navy-700 text-white text-xs font-semibold px-3 py-2 rounded-lg transition">Add Post</button>
+            </form>
+            ${acct.key === 'npcc_hq' && posts.length > 3 ? `
+              <p class="text-[11px] text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-3 py-1.5">
+                Heads up: @npcc_hq currently has ${posts.length} posts. Remove older ones below if you want to keep only the latest 3.
+              </p>
+            ` : ''}
+            ${posts.length > 0 ? `
+              <div class="space-y-1.5">
+                ${posts.map((p, i) => `
+                  <div class="flex items-center justify-between gap-2 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-xs">
+                    <div class="min-w-0 flex items-center gap-2">
+                      <span class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-slate-200 text-slate-700 shrink-0">#${i + 1}</span>
+                      <a href="${escapeHtml(p.url)}" target="_blank" rel="noopener noreferrer" class="font-semibold text-navy-900 hover:underline truncate">
+                        ${escapeHtml(p.label || `${p.type === 'reel' ? 'Reel' : 'Post'} (${p.shortcode})`)}
+                      </a>
+                      <span class="text-[10px] text-slate-400 shrink-0 hidden sm:inline">by ${escapeHtml(p.addedBy || 'Instructor')}</span>
+                    </div>
+                    <button type="button" data-ig-del="${escapeHtml(p.id)}" class="ig-del-btn text-[11px] text-red-500 hover:text-red-700 font-semibold shrink-0">Remove</button>
+                  </div>
+                `).join('')}
+              </div>
+            ` : ''}
+          </div>
+        </details>
+      ` : ''}
+    </section>
+  `;
+}
+
+function updateIgSlideInPlace() {
+  const acctKey = igActiveAccount;
+  const posts = getIgPosts(acctKey);
+  if (posts.length === 0) return;
+  let idx = igSlideIndex[acctKey] || 0;
+  idx = ((idx % posts.length) + posts.length) % posts.length;
+  igSlideIndex[acctKey] = idx;
+  const current = posts[idx];
+
+  const frame = document.getElementById('ig-embed-frame');
+  const meta = document.getElementById('ig-post-meta');
+  const openLink = document.getElementById('ig-open-link');
+  const playBtn = document.getElementById('ig-play-btn');
+  if (!frame) return;
+
+  const nextSrc = current.embedUrl || `https://www.instagram.com/${current.type === 'reel' ? 'reel' : current.type === 'tv' ? 'tv' : 'p'}/${current.shortcode}/embed/captioned/`;
+  if (frame.getAttribute('src') !== nextSrc) {
+    frame.setAttribute('src', nextSrc);
+  }
+  if (meta) {
+    meta.innerHTML = `${current.label ? `<strong class="text-navy-900">${escapeHtml(current.label)}</strong> • ` : ''}Post ${idx + 1} of ${posts.length}`;
+  }
+  if (openLink && current.url) {
+    openLink.setAttribute('href', current.url);
+  }
+  if (playBtn) {
+    playBtn.textContent = igAutoRotate ? '⏸ Pause' : '▶ Auto';
+  }
+  document.querySelectorAll('#ig-dots .ig-dot-btn').forEach((dot, i) => {
+    dot.className = `ig-dot-btn h-2 rounded-full transition-all ${
+      i === idx ? 'w-5 bg-navy-900' : 'w-2 bg-slate-300 hover:bg-slate-400'
+    }`;
+  });
+}
+
+function bindInstagramEvents(container, isInstructor) {
+  clearIgTimer();
+  const section = document.getElementById('ig-highlights-section');
+  if (!section) return;
+
+  section.querySelectorAll('.ig-acct-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      igActiveAccount = btn.dataset.igAcct === 'npcc_hq' ? 'npcc_hq' : 'spsnpcc';
+      const wrapper = document.createElement('div');
+      wrapper.innerHTML = renderInstagramSection(isInstructor).trim();
+      section.replaceWith(wrapper.firstElementChild);
+      bindInstagramEvents(container, isInstructor);
+    });
+  });
+
+  const stepSlide = (delta) => {
+    const posts = getIgPosts(igActiveAccount);
+    if (posts.length < 2) return;
+    igSlideIndex[igActiveAccount] = ((igSlideIndex[igActiveAccount] || 0) + delta + posts.length) % posts.length;
+    updateIgSlideInPlace();
+  };
+
+  section.querySelector('#ig-prev-btn')?.addEventListener('click', () => stepSlide(-1));
+  section.querySelector('#ig-next-btn')?.addEventListener('click', () => stepSlide(1));
+  section.querySelectorAll('.ig-dot-btn').forEach(dot => {
+    dot.addEventListener('click', () => {
+      igSlideIndex[igActiveAccount] = Number(dot.dataset.igDot) || 0;
+      updateIgSlideInPlace();
+    });
+  });
+  section.querySelector('#ig-play-btn')?.addEventListener('click', () => {
+    igAutoRotate = !igAutoRotate;
+    updateIgSlideInPlace();
+  });
+
+  const stage = section.querySelector('#ig-carousel-stage');
+  if (stage) {
+    stage.addEventListener('mouseenter', () => { igPausedHover = true; });
+    stage.addEventListener('mouseleave', () => { igPausedHover = false; });
+  }
+
+  // Auto-rotate every 10s while on Home tab and not hovered/paused
+  const posts = getIgPosts(igActiveAccount);
+  if (posts.length > 1) {
+    igTimer = setInterval(() => {
+      const liveSection = document.getElementById('ig-highlights-section');
+      if (!liveSection || !document.body.contains(liveSection)) {
+        clearIgTimer();
+        return;
+      }
+      if (igAutoRotate && !igPausedHover) {
+        stepSlide(1);
+      }
+    }, 10000);
+  }
+
+  if (isInstructor) {
+    const detailsEl = section.querySelector('#ig-manage-details');
+    detailsEl?.addEventListener('toggle', () => { igManageOpen = detailsEl.open; });
+
+    section.querySelector('#ig-add-form')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const urlInput = section.querySelector('#ig-url-input');
+      const labelInput = section.querySelector('#ig-label-input');
+      const parsed = parseInstagramUrl(urlInput.value);
+      if (!parsed) {
+        await showAlert('Please paste a valid Instagram post or reel URL (e.g. https://www.instagram.com/p/... or /reel/...).', { title: 'Invalid Instagram Link' });
+        return;
+      }
+      const acctKey = igActiveAccount;
+      const existing = getIgPosts(acctKey);
+      if (existing.some(p => p.shortcode === parsed.shortcode)) {
+        await showAlert('That post is already featured in this list.', { title: 'Duplicate Post' });
+        return;
+      }
+      const newPost = {
+        id: `ig_${Date.now()}`,
+        ...parsed,
+        label: labelInput.value.trim(),
+        addedBy: formatRankName(state.currentUserProfile),
+        addedAtMs: Date.now()
+      };
+      const nextIg = {
+        ...(state.unitHome?.instagram || {}),
+        [acctKey]: [newPost, ...existing]
+      };
+      igSlideIndex[acctKey] = 0;
+      igManageOpen = true;
+      await setDoc(doc(db, 'settings', 'unitHome'), {
+        instagram: nextIg,
+        updatedAt: serverTimestamp()
+      }, { merge: true });
+    });
+
+    section.querySelectorAll('.ig-del-btn').forEach(btn => {
+      btn.addEventListener('click', async () => {
+        if (!(await showConfirm('Remove this post from Instagram Highlights?', { title: 'Remove Featured Post', confirmText: 'Remove', danger: true }))) return;
+        const acctKey = igActiveAccount;
+        const nextList = getIgPosts(acctKey).filter(p => p.id !== btn.dataset.igDel);
+        const nextIg = {
+          ...(state.unitHome?.instagram || {}),
+          [acctKey]: nextList
+        };
+        if ((igSlideIndex[acctKey] || 0) >= nextList.length) igSlideIndex[acctKey] = 0;
+        igManageOpen = true;
+        await setDoc(doc(db, 'settings', 'unitHome'), {
+          instagram: nextIg,
+          updatedAt: serverTimestamp()
+        }, { merge: true });
+      });
+    });
+  }
 }
 
 // ==========================================
@@ -1078,4 +1415,7 @@ function bindHomeEvents(container, ctx) {
       }, { merge: true });
     }
   });
+
+  // Instagram Highlights Carousel
+  bindInstagramEvents(container, isInstructor);
 }
