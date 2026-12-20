@@ -43,6 +43,7 @@ export const state = {
   homeProfileSquadFilter: 'All',
   homeProfileSearch: '',
   awardSubTab: 'trophy', // 'trophy' | 'badge'
+  uniformSelectedProfileId: null,
 
   // UI Filters & Sub-views
   skillFilter: 'All',
@@ -72,7 +73,8 @@ const COMMAND_TABS = [
   { id: 'schedule', label: 'Schedule & HQ' },
   { id: 'ops', label: 'Admin & Ops' },
   { id: 'reflections', label: 'Reflections' },
-  { id: 'hardskills', label: 'Hard Skills' }
+  { id: 'hardskills', label: 'Hard Skills' },
+  { id: 'uniform', label: '👔 Uniform' }
 ];
 
 export const ROLE_TABS = {
@@ -84,17 +86,20 @@ export const ROLE_TABS = {
     { id: 'schedule', label: 'Schedule & HQ' },
     { id: 'tasks', label: 'My Tasks' },
     { id: 'reflections', label: 'Reflections' },
-    { id: 'hardskills', label: 'Hard Skills' }
+    { id: 'hardskills', label: 'Hard Skills' },
+    { id: 'uniform', label: '👔 Uniform' }
   ],
   CL: [
     { id: 'home', label: '🏠 Home' },
     { id: 'submissions', label: 'Submissions' },
     { id: 'schedule', label: 'Schedule & HQ' },
     { id: 'tasks', label: 'My Tasks' },
-    { id: 'hardskills', label: 'Hard Skills' }
+    { id: 'hardskills', label: 'Hard Skills' },
+    { id: 'uniform', label: '👔 Uniform' }
   ],
   Cadet: [
     { id: 'home', label: '🏠 Home' },
+    { id: 'uniform', label: '👔 Uniform' },
     { id: 'hardskills', label: 'Hard Skills' },
     { id: 'schedule', label: 'Schedule & HQ' },
     { id: 'tasks', label: 'My Tasks' },
