@@ -1,5 +1,5 @@
 import { doc, addDoc, updateDoc, deleteDoc, collection, arrayUnion, serverTimestamp } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
-import { db, state, escapeHtml, formatDate, openPreviewModal, isGoogleDriveUrl, getDomainLabel, navigateTo, showConfirm, showAlert } from "./core.js";
+import { db, state, escapeHtml, formatDate, openPreviewModal, isGoogleDriveUrl, getDomainLabel, navigateTo, showConfirm, showAlert, formatRankName } from "./core.js";
 
 // ==========================================
 // HARD SKILLS HUB (DRIVE AUTO-APPROVED; CL EXTERNAL LINKS REQUIRE CI+ VETTING)
@@ -212,10 +212,10 @@ export function renderHardSkillsHub(container) {
         isExternal: !isDrive,
         status: needsVetting ? 'Pending Vetting' : 'Approved',
         vettingNote: '',
-        vettedBy: needsVetting ? '' : `${state.currentUserProfile.rank} ${state.currentUserProfile.name}`,
+        vettedBy: needsVetting ? '' : formatRankName(state.currentUserProfile),
         description: document.getElementById('res-desc').value.trim(),
         addedByEmail: state.currentUserProfile.email,
-        addedByName: `${state.currentUserProfile.rank} ${state.currentUserProfile.name}`,
+        addedByName: formatRankName(state.currentUserProfile),
         createdAt: serverTimestamp()
       });
       addForm.reset();
@@ -338,7 +338,7 @@ export function renderReflectionBoard(container) {
       topic: document.getElementById('ref-topic').value.trim(),
       body: document.getElementById('ref-body').value.trim(),
       authorEmail: state.currentUserProfile.email,
-      authorName: `${state.currentUserProfile.rank} ${state.currentUserProfile.name}`,
+      authorName: formatRankName(state.currentUserProfile),
       authorRole: state.activeRoleView,
       comments: [],
       createdAt: serverTimestamp()
@@ -355,7 +355,7 @@ export function renderReflectionBoard(container) {
       const today = new Date().toLocaleDateString('en-SG', { day: 'numeric', month: 'short' });
       await updateDoc(doc(db, 'reflections', form.dataset.replyId), {
         comments: arrayUnion({
-          authorName: `${state.currentUserProfile.rank} ${state.currentUserProfile.name}`,
+          authorName: formatRankName(state.currentUserProfile),
           authorRole: state.activeRoleView,
           text,
           dateLabel: today

@@ -1,5 +1,5 @@
 import { doc, addDoc, updateDoc, deleteDoc, collection, arrayUnion, serverTimestamp } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
-import { db, state, escapeHtml, isPastDate, renderCountdownBadge, openPreviewModal, getDomainLabel, formatDate, showConfirm } from "./core.js";
+import { db, state, escapeHtml, isPastDate, renderCountdownBadge, openPreviewModal, getDomainLabel, formatDate, showConfirm, formatRankName } from "./core.js";
 
 const UTN_CHECKLIST = [
   { key: 'attire_timings', label: 'Attire & reporting timings accurate' },
@@ -332,7 +332,7 @@ function renderSubmitUTN(container) {
   document.getElementById('utn-submit-form').addEventListener('submit', async (e) => {
     e.preventDefault();
     const notes = document.getElementById('utn-notes').value.trim();
-    const submitter = `${state.currentUserProfile.rank} ${state.currentUserProfile.name}`;
+    const submitter = formatRankName(state.currentUserProfile);
     await addDoc(collection(db, 'trainingNotices'), {
       title: document.getElementById('utn-title').value.trim(),
       trainingDate: document.getElementById('utn-date').value,
@@ -390,7 +390,7 @@ function renderSubmitUTN(container) {
         status: 'Pending CI Vetting',
         revisionCount: nextRev,
         revisionHistory: arrayUnion({
-          authorName: `${state.currentUserProfile.rank} ${state.currentUserProfile.name}`,
+          authorName: formatRankName(state.currentUserProfile),
           authorRole: state.activeRoleView,
           action: isResubmit ? `Resubmitted v${nextRev}` : 'Updated Link',
           text: changeNote || 'Updated Google Doc link.',
@@ -512,7 +512,7 @@ function renderSubmitLessonPlans(container) {
   document.getElementById('lp-submit-form').addEventListener('submit', async (e) => {
     e.preventDefault();
     const notes = document.getElementById('lp-notes').value.trim();
-    const submitter = `${state.currentUserProfile.rank} ${state.currentUserProfile.name}`;
+    const submitter = formatRankName(state.currentUserProfile);
     await addDoc(collection(db, 'lessonPlans'), {
       title: document.getElementById('lp-title').value.trim(),
       trainingDate: document.getElementById('lp-date').value,
@@ -569,7 +569,7 @@ function renderSubmitLessonPlans(container) {
         status: 'Pending',
         revisionCount: nextRev,
         revisionHistory: arrayUnion({
-          authorName: `${state.currentUserProfile.rank} ${state.currentUserProfile.name}`,
+          authorName: formatRankName(state.currentUserProfile),
           authorRole: state.activeRoleView,
           action: isResubmit ? `Resubmitted v${nextRev}` : 'Updated Link',
           text: changeNote || 'Updated Google Drive link.',
@@ -742,7 +742,7 @@ function renderExternalLinksVetting(container) {
       await updateDoc(doc(db, 'resources', id), {
         status: btn.dataset.linkStatus,
         vettingNote: noteEl ? noteEl.value.trim() : '',
-        vettedBy: `${state.currentUserProfile.rank} ${state.currentUserProfile.name}`,
+        vettedBy: formatRankName(state.currentUserProfile),
         updatedAt: serverTimestamp()
       });
     });
@@ -914,7 +914,7 @@ function renderUTNVetting(container) {
       const newStatus = btn.dataset.utnStatus;
       const fbEl = document.getElementById(`utn-cifb-${id}`);
       const comment = fbEl ? fbEl.value.trim() : '';
-      const actor = `${state.currentUserProfile.rank} ${state.currentUserProfile.name}`;
+      const actor = formatRankName(state.currentUserProfile);
 
       await updateDoc(doc(db, 'trainingNotices', id), {
         status: newStatus,
@@ -938,7 +938,7 @@ function renderUTNVetting(container) {
       const newStatus = btn.dataset.utnStatus;
       const fbEl = document.getElementById(`utn-tofb-${id}`);
       const comment = fbEl ? fbEl.value.trim() : '';
-      const actor = `${state.currentUserProfile.rank} ${state.currentUserProfile.name}`;
+      const actor = formatRankName(state.currentUserProfile);
 
       await updateDoc(doc(db, 'trainingNotices', id), {
         status: newStatus,
@@ -1101,7 +1101,7 @@ function renderLessonPlanVetting(container) {
       const newStatus = btn.dataset.newStatus;
       const fbEl = document.getElementById(`fb-${id}`);
       const comment = fbEl ? fbEl.value.trim() : '';
-      const actor = `${state.currentUserProfile.rank} ${state.currentUserProfile.name}`;
+      const actor = formatRankName(state.currentUserProfile);
 
       await updateDoc(doc(db, 'lessonPlans', id), {
         status: newStatus,

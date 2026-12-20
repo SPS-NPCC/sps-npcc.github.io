@@ -1,5 +1,5 @@
 import { doc, addDoc, updateDoc, deleteDoc, collection, serverTimestamp } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
-import { db, state, escapeHtml, isPastDate, openPreviewModal, isUserAssignedToHq, showConfirm } from "./core.js";
+import { db, state, escapeHtml, isPastDate, openPreviewModal, isUserAssignedToHq, showConfirm, formatRankName } from "./core.js";
 
 const SQUAD_OPTIONS = ['All Unit', 'Sec 1', 'Sec 2', 'Sec 3', 'Sec 4', 'CL', 'CI'];
 
@@ -150,9 +150,9 @@ export function renderScheduleAndHq(container) {
                 <div id="hq-member-list" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-1.5 max-h-44 overflow-y-auto pr-1">
                   ${selectableMembers.map(u => {
                     const tag = u.level && u.level !== 'N/A' ? u.level : u.role;
-                    const label = `${u.rank} ${u.name} (${tag})`;
+                    const label = `${formatRankName(u)} (${tag})`;
                     return `
-                      <label data-search-text="${escapeHtml((u.name + ' ' + u.rank + ' ' + tag + ' ' + u.role).toLowerCase())}" class="hq-member-item flex items-center gap-2 bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs cursor-pointer hover:bg-indigo-50/50">
+                      <label data-search-text="${escapeHtml((u.name + ' ' + (u.alias || '') + ' ' + u.rank + ' ' + tag + ' ' + u.role).toLowerCase())}" class="hq-member-item flex items-center gap-2 bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs cursor-pointer hover:bg-indigo-50/50">
                         <input type="checkbox" value="${escapeHtml(u.email)}" data-member-label="${escapeHtml(label)}" class="hq-member-chk rounded border-slate-300 text-navy-800" ${precheckedEmails.has(u.email) ? 'checked' : ''} />
                         <span class="truncate text-slate-700">${escapeHtml(label)}</span>
                       </label>
@@ -310,7 +310,7 @@ export function renderScheduleAndHq(container) {
       } else {
         await addDoc(collection(db, 'hqActivities'), {
           ...payload,
-          createdBy: `${state.currentUserProfile.rank} ${state.currentUserProfile.name}`,
+          createdBy: formatRankName(state.currentUserProfile),
           createdAt: serverTimestamp()
         });
       }

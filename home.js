@@ -3,7 +3,7 @@ import {
   db, state, escapeHtml, todayISO, daysUntil, isPastDate, formatDate,
   getUpcomingBirthdays, getPendingActionItemsForRole, isTaskAssignedToUser,
   navigateTo, profileIdFromEmail, BADGE_CATALOG, TROPHY_PRESETS,
-  showConfirm, showAlert, showPrompt
+  showConfirm, showAlert, showPrompt, getDisplayName, formatRankName
 } from "./core.js";
 
 let awardPanelOpen = false;
@@ -70,7 +70,7 @@ function openBadgeInfoModal(badgeId) {
             const lvlSuffix = typeof val === 'string' && val !== 'Earned' ? ` (${val})` : '';
             return `
               <button data-jump-profile="${escapeHtml(h.id)}" class="bm-holder-btn text-xs bg-slate-100 hover:bg-emerald-50 hover:text-emerald-900 border border-slate-200 px-2.5 py-1 rounded-lg transition">
-                <strong>${escapeHtml(h.rank)} ${escapeHtml(h.name)}</strong>
+                <strong>${escapeHtml(formatRankName(h))}</strong>
                 <span class="text-slate-500">• ${escapeHtml(h.level || h.role)}${escapeHtml(lvlSuffix)}</span>
               </button>
             `;
@@ -153,7 +153,7 @@ export function renderHomePage(container) {
       recentHonours.push({
         ...tr,
         recipientId: p.id,
-        recipientName: `${p.rank} ${p.name}`,
+        recipientName: formatRankName(p),
         recipientLevel: p.level || p.role
       });
     });
@@ -165,7 +165,7 @@ export function renderHomePage(container) {
   const filteredProfiles = trophyProfiles.filter(p => {
     const matchSq = state.homeProfileSquadFilter === 'All' || (p.level || '') === state.homeProfileSquadFilter;
     const q = state.homeProfileSearch.trim().toLowerCase();
-    const matchQ = !q || (p.name || '').toLowerCase().includes(q) || (p.rank || '').toLowerCase().includes(q);
+    const matchQ = !q || (p.name || '').toLowerCase().includes(q) || (p.alias || '').toLowerCase().includes(q) || (p.rank || '').toLowerCase().includes(q);
     return matchSq && matchQ;
   });
 
@@ -192,7 +192,7 @@ export function renderHomePage(container) {
               <span class="text-gold-400">Unit Hub</span>
             </div>
             <h2 class="text-2xl sm:text-3xl font-extrabold tracking-tight">
-              Welcome back, ${escapeHtml(profile?.rank || '')} ${escapeHtml(profile?.name || 'Cadet')}
+              Welcome back, ${escapeHtml(formatRankName(profile) || 'Cadet')}
             </h2>
             <p class="text-xs text-slate-300">
               Explore unit achievements, celebrate milestones, and cheer on your squadmates.
@@ -237,7 +237,7 @@ export function renderHomePage(container) {
             <div>
               <h3 class="text-sm font-extrabold text-navy-900">Happy Birthday!</h3>
               <p class="text-xs text-slate-700">
-                Wishing ${todayBdays.map(b => `<strong>${escapeHtml(b.rank)} ${escapeHtml(b.name)}</strong>`).join(' & ')} a great year ahead!
+                Wishing ${todayBdays.map(b => `<strong>${escapeHtml(formatRankName(b))}</strong>`).join(' & ')} a great year ahead!
               </p>
             </div>
           </div>
@@ -250,7 +250,7 @@ export function renderHomePage(container) {
           <span class="text-xs font-bold text-navy-900 shrink-0 mr-1">🎂 Upcoming Birthdays:</span>
           ${monthBdays.map(b => `
             <span class="text-[11px] bg-slate-50 border border-slate-200 text-slate-700 px-2.5 py-1 rounded-full">
-              <strong>${escapeHtml(b.name)}</strong> • ${escapeHtml(b.birthdayLabel)}
+              <strong>${escapeHtml(getDisplayName(b))}</strong> • ${escapeHtml(b.birthdayLabel)}
             </span>
           `).join('')}
         </div>
@@ -334,7 +334,7 @@ export function renderHomePage(container) {
                     }">
                       <div class="min-w-0">
                         <div class="text-xs font-bold truncate">
-                          ${escapeHtml(p.rank)} ${escapeHtml(p.name)}
+                          ${escapeHtml(formatRankName(p))}
                           ${isMe ? `<span class="text-[10px] font-semibold ml-1 ${isSelected ? 'text-gold-400' : 'text-emerald-700'}">(You)</span>` : ''}
                         </div>
                         <div class="text-[11px] ${isSelected ? 'text-slate-300' : 'text-slate-500'}">${escapeHtml(p.level || p.role)} • ${escapeHtml(p.role)}</div>
@@ -477,7 +477,7 @@ function renderProfileTrophyCase(p, isInstructor, isMe) {
           </div>
           <div>
             <h3 class="text-lg font-extrabold text-navy-900">
-              ${escapeHtml(p.rank)} ${escapeHtml(p.name)}
+              ${escapeHtml(formatRankName(p))}
               ${isMe ? `<span class="text-xs font-semibold text-emerald-700 ml-1">(Your Trophy Case)</span>` : ''}
             </h3>
             <p class="text-xs text-slate-500">${escapeHtml(p.level || 'N/A')} • ${escapeHtml(p.role)} • <strong>${earnedCount}/${BADGE_CATALOG.length}</strong> Badges • <strong>${trophies.length}</strong> Special Trophies</p>
@@ -660,7 +660,7 @@ function renderInstructorAwardPanel(trophyProfiles) {
               ` : trophyProfiles.map(p => `
                 <label class="flex items-center gap-2 text-xs px-2 py-1 rounded hover:bg-slate-50 cursor-pointer">
                   <input type="checkbox" value="${escapeHtml(p.id)}" data-prof-sq="${escapeHtml(p.level || '')}" class="aw-rec-chk rounded border-slate-300 text-navy-800" />
-                  <span class="truncate">${escapeHtml(p.rank)} ${escapeHtml(p.name)} <span class="text-slate-400">(${escapeHtml(p.level || p.role)})</span></span>
+                  <span class="truncate">${escapeHtml(formatRankName(p))} <span class="text-slate-400">(${escapeHtml(p.level || p.role)})</span></span>
                 </label>
               `).join('')}
             </div>
@@ -711,6 +711,7 @@ function bindHomeEvents(container, ctx) {
       const pid = profileIdFromEmail(u.email);
       batch.set(doc(db, 'cadetProfiles', pid), {
         name: u.name || '',
+        alias: u.alias || '',
         rank: u.rank || '',
         role: u.role || 'Cadet',
         level: u.level || 'N/A',
@@ -834,7 +835,7 @@ function bindHomeEvents(container, ctx) {
         return;
       }
 
-      const actor = `${state.currentUserProfile.rank} ${state.currentUserProfile.name}`;
+      const actor = formatRankName(state.currentUserProfile);
       const batch = writeBatch(db);
 
       if (state.awardSubTab === 'trophy') {
@@ -890,7 +891,7 @@ function bindHomeEvents(container, ctx) {
     if (!message) return;
     await addDoc(collection(db, 'shoutouts'), {
       message,
-      authorName: `${state.currentUserProfile.rank} ${state.currentUserProfile.name}`,
+      authorName: formatRankName(state.currentUserProfile),
       authorRole: state.activeRoleView,
       createdAt: serverTimestamp()
     });
@@ -942,7 +943,7 @@ function bindHomeEvents(container, ctx) {
         id: `poll_${Date.now()}`,
         question,
         options,
-        createdBy: `${state.currentUserProfile.rank} ${state.currentUserProfile.name}`
+        createdBy: formatRankName(state.currentUserProfile)
       },
       updatedAt: serverTimestamp()
     }, { merge: true });

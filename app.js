@@ -1,7 +1,7 @@
 import { signInWithPopup, signOut, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-auth.js";
 import { doc, getDoc, setDoc, collection, getDocs, onSnapshot, query, orderBy, serverTimestamp } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
 
-import { auth, db, provider, state, ROLE_TABS, escapeHtml, formatSGD, getMillis, todayISO, getPendingActionItemsForRole, getUpcomingBirthdays, isTaskAssignedToUser } from "./core.js";
+import { auth, db, provider, state, ROLE_TABS, escapeHtml, formatSGD, getMillis, todayISO, getPendingActionItemsForRole, getUpcomingBirthdays, isTaskAssignedToUser, formatRankName } from "./core.js";
 import { renderHomePage } from "./home.js";
 import { renderSubmissionsHub, renderVettingHub } from "./vetting.js";
 import { renderScheduleAndHq } from "./schedule.js";
@@ -118,14 +118,14 @@ onAuthStateChanged(auth, async (user) => {
     const lvlStr = state.currentUserProfile.level && state.currentUserProfile.level !== 'N/A'
       ? ` • ${state.currentUserProfile.level}` : '';
     document.getElementById('user-subtitle').textContent =
-      `${state.currentUserProfile.rank} ${state.currentUserProfile.name} • ${state.currentUserProfile.role}${lvlStr}${state.currentUserProfile.isAdmin ? ' (Website Admin)' : ''}`;
+      `${formatRankName(state.currentUserProfile)} • ${state.currentUserProfile.role}${lvlStr}${state.currentUserProfile.isAdmin ? ' (Website Admin)' : ''}`;
 
     const previewWrap = document.getElementById('preview-role-wrap');
     if (state.currentUserProfile.isAdmin) {
-      previewWrap.classList.remove('hidden');
+      previewWrap.classList.remove('hidden'); previewWrap.classList.add('flex');
       document.getElementById('preview-role-select').value = state.activeRoleView;
     } else {
-      previewWrap.classList.add('hidden');
+      previewWrap.classList.add('hidden'); previewWrap.classList.remove('flex');
     }
 
     startRealtimeListeners();
@@ -406,7 +406,7 @@ function renderCommandOverview(container) {
                 b.isToday ? 'bg-amber-50 border-amber-300 ring-1 ring-amber-200' : 'bg-slate-50 border-slate-100'
               }">
                 <div class="min-w-0">
-                  <div class="text-xs font-bold text-navy-900 truncate">${escapeHtml(b.rank)} ${escapeHtml(b.name)}</div>
+                  <div class="text-xs font-bold text-navy-900 truncate">${escapeHtml(formatRankName(b))}</div>
                   <div class="text-[11px] text-slate-500">${escapeHtml(b.level && b.level !== 'N/A' ? b.level : b.role)}</div>
                 </div>
                 <div class="text-right shrink-0">

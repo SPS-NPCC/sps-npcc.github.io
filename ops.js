@@ -1,5 +1,5 @@
 import { doc, setDoc, addDoc, updateDoc, deleteDoc, collection, serverTimestamp } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
-import { db, state, escapeHtml, formatSGD, downloadCSV, todayISO, renderCountdownBadge, getPendingActionItemsForRole, getOversightItemsForCommand, isTaskAssignedToUser, navigateTo, showConfirm, showAlert, showPrompt } from "./core.js";
+import { db, state, escapeHtml, formatSGD, downloadCSV, todayISO, renderCountdownBadge, getPendingActionItemsForRole, getOversightItemsForCommand, isTaskAssignedToUser, navigateTo, showConfirm, showAlert, showPrompt, formatRankName } from "./core.js";
 
 // ==========================================
 // COMBINED ADMIN & OPS HUB (TO / HO)
@@ -222,7 +222,7 @@ function renderAttendanceTracker(container) {
       date: document.getElementById('att-date').value,
       title: document.getElementById('att-title').value.trim(),
       records: {},
-      createdBy: `${state.currentUserProfile.rank} ${state.currentUserProfile.name}`,
+      createdBy: formatRankName(state.currentUserProfile),
       createdAt: serverTimestamp()
     });
     state.selectedAttendanceId = docRef.id;
@@ -462,7 +462,7 @@ function renderBudgetTracker(container) {
       category: document.getElementById('b-cat').value,
       status: document.getElementById('b-status').value,
       remarks: document.getElementById('b-remarks').value.trim(),
-      addedBy: `${state.currentUserProfile.rank} ${state.currentUserProfile.name}`,
+      addedBy: formatRankName(state.currentUserProfile),
       createdAt: serverTimestamp()
     });
     e.target.reset();
@@ -656,7 +656,7 @@ export function renderTaskManager(container) {
                 ${assignableUsers.length > 0 ? `
                 <optgroup label="Individuals">
                   ${assignableUsers.map(u => `
-                    <option value="${escapeHtml(u.email)}">${escapeHtml(u.rank)} ${escapeHtml(u.name)} (${escapeHtml(u.level && u.level !== 'N/A' ? u.level : u.role)})</option>
+                    <option value="${escapeHtml(u.email)}">${escapeHtml(formatRankName(u))} (${escapeHtml(u.level && u.level !== 'N/A' ? u.level : u.role)})</option>
                   `).join('')}
                 </optgroup>
                 ` : ''}
@@ -780,7 +780,7 @@ export function renderTaskManager(container) {
         priority: document.getElementById('t-priority').value,
         description: document.getElementById('t-desc').value.trim(),
         status: 'To Do',
-        createdBy: `${state.currentUserProfile.rank} ${state.currentUserProfile.name}`,
+        createdBy: formatRankName(state.currentUserProfile),
         createdByRole: state.activeRoleView,
         createdByEmail: state.currentUserProfile.email,
         createdAt: serverTimestamp()

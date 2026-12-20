@@ -108,6 +108,22 @@ export function navigateTo(tab, options = {}) {
 }
 
 // Utility Helpers
+
+// Display Name Helpers (prefers Alias over Full Name when set)
+export function getDisplayName(user = null) {
+  if (!user) return '';
+  const alias = String(user.alias || '').trim();
+  const full = String(user.name || '').trim();
+  return alias || full;
+}
+
+export function formatRankName(user = null) {
+  if (!user) return '';
+  const rank = String(user.rank || '').trim();
+  const display = getDisplayName(user);
+  return [rank, display].filter(Boolean).join(' ').trim();
+}
+
 export function escapeHtml(str = '') {
   return String(str)
     .replace(/&/g, '&amp;')
