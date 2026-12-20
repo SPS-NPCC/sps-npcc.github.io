@@ -10,6 +10,36 @@ let awardPanelOpen = false;
 let showAllShoutouts = false;
 let mobilePickerOpen = false;
 
+const TROPHY_ROLES = ['Cadet', 'CL', 'CI'];
+
+function trophyGroupOrder(p) {
+  if (p?.role === 'CI') return 1;
+  const map = { 'Sec 4': 2, 'Sec 3': 3, 'Sec 2': 4, 'Sec 1': 5, 'Graduated': 6 };
+  return map[p?.level] || 9;
+}
+
+function compareTrophyProfiles(a, b) {
+  return trophyGroupOrder(a) - trophyGroupOrder(b) ||
+    getDisplayName(a).localeCompare(getDisplayName(b));
+}
+
+function trophySubLabel(p) {
+  if (!p) return '';
+  if (p.role === 'CI') return 'Cadet Inspector';
+  return `${p.level || p.role} • ${p.role}`;
+}
+
+function trophyAvatarTag(p) {
+  if (!p) return '';
+  if (p.role === 'CI') return 'CI';
+  return (p.level || p.role).replace('Sec ', 'S');
+}
+
+function trophyShortLevel(p) {
+  if (!p) return '';
+  return p.role === 'CI' ? 'CI' : (p.level || p.role);
+}
+
 // ==========================================
 // BADGE CRITERIA MODAL (INJECTED ONCE)
 // ==========================================
@@ -43,10 +73,10 @@ function openBadgeInfoModal(badgeId) {
   const badge = BADGE_CATALOG.find(b => b.id === badgeId);
   if (!badge) return;
 
-  const cadetProfiles = state.allProfiles.filter(p => ['Cadet', 'CL'].includes(p.role));
+  const cadetProfiles = state.allProfiles.filter(p => TROPHY_ROLES.includes(p.role));
   const holders = cadetProfiles
     .filter(p => p.badges && p.badges[badge.id])
-    .sort((a, b) => (b.level || '').localeCompare(a.level || '') || (a.name || '').localeCompare(b.name || ''));
+    .sort(compareTrophyProfiles);
 
   document.getElementById('bm-icon').textContent = badge.icon;
   document.getElementById('bm-title').textContent = badge.name;
@@ -72,7 +102,7 @@ function openBadgeInfoModal(badgeId) {
             return `
               <button data-jump-profile="${escapeHtml(h.id)}" class="bm-holder-btn text-xs bg-slate-100 hover:bg-emerald-50 hover:text-emerald-900 border border-slate-200 px-2.5 py-1 rounded-lg transition">
                 <strong>${escapeHtml(formatRankName(h))}</strong>
-                <span class="text-slate-500">• ${escapeHtml(h.level || h.role)}${escapeHtml(lvlSuffix)}</span>
+                <span class="text-slate-500">• ${escapeHtml(trophyShortLevel(h))}${escapeHtml(lvlSuffix)}</span>
               </button>
             `;
           }).join('')}
@@ -100,13 +130,14 @@ function openBadgeInfoModal(badgeId) {
 export function renderHomePage(container) {
   const profile = state.currentUserProfile;
   const role = state.activeRoleView;
+  const isCommand = ['TO', 'HO'].includes(role);
   const isInstructor = ['TO', 'HO', 'CI'].includes(role);
   const myProfileId = profileIdFromEmail(profile?.email || '');
 
-  // Only Cadets & CLs have Digital Trophy Cases
+  // Cadets, CLs & CIs have Digital Trophy Cases (so former cadets retain achievements as CIs)
   const trophyProfiles = state.allProfiles
-    .filter(p => ['Cadet', 'CL'].includes(p.role))
-    .sort((a, b) => (b.level || '').localeCompare(a.level || '') || (a.name || '').localeCompare(b.name || ''));
+    .filter(p => TROPHY_ROLES.includes(p.role))
+    .sort(compareTrophyProfiles);
 
   // Default selected profile: own profile if Cadet/CL, otherwise first Cadet/CL in list
   if (!state.homeSelectedProfileId || !trophyProfiles.some(p => p.id === state.homeSelectedProfileId)) {
@@ -156,7 +187,7 @@ export function renderHomePage(container) {
         ...tr,
         recipientId: p.id,
         recipientName: formatRankName(p),
-        recipientLevel: p.level || p.role
+        recipientLevel: trophyShortLevel(p)
       });
     });
   });
@@ -165,14 +196,17 @@ export function renderHomePage(container) {
 
   // Filtered Cadet/CL directory for browsing
   const filteredProfiles = trophyProfiles.filter(p => {
-    const matchSq = state.homeProfileSquadFilter === 'All' || (p.level || '') === state.homeProfileSquadFilter;
+    const matchSq = state.homeProfileSquadFilter === 'All' ||
+      (state.homeProfileSquadFilter === 'CI'
+        ? p.role === 'CI'
+        : p.role !== 'CI' && (p.level || '') === state.homeProfileSquadFilter);
     const q = state.homeProfileSearch.trim().toLowerCase();
     const matchQ = !q || (p.name || '').toLowerCase().includes(q) || (p.alias || '').toLowerCase().includes(q) || (p.rank || '').toLowerCase().includes(q);
     return matchSq && matchQ;
   });
 
   // Check if roster needs syncing (instructors only)
-  const rosterCadetsCount = state.allUsers.filter(u => ['Cadet', 'CL'].includes(u.role)).length;
+  const rosterCadetsCount = state.allUsers.filter(u => TROPHY_ROLES.includes(u.role)).length;
   const needsSync = isInstructor && state.allUsers.length > 0 && state.allProfiles.length < state.allUsers.length;
 
   // Active Pulse Poll
@@ -263,17 +297,17 @@ export function renderHomePage(container) {
         <div class="flex flex-wrap items-start justify-between gap-3">
           <div>
             <h2 class="text-xl font-bold text-navy-900">🏆 SPS NPCC Digital Trophy Case</h2>
-            <p class="text-xs text-slate-500 mt-0.5">Browse Cadet & Cadet Leader uniform badges, pinnacle honours, and special unit trophies. Tap any badge to view how to earn it.</p>
+            <p class="text-xs text-slate-500 mt-0.5">Browse Cadet, Cadet Leader & CI uniform badges, pinnacle honours, and special unit trophies. Tap any badge to view how to earn it.</p>
           </div>
           ${needsSync ? `
             <button id="sync-profiles-btn" class="text-xs bg-emerald-600 hover:bg-emerald-700 text-white font-semibold px-3.5 py-2 rounded-lg transition">
-              ↻ Sync Unit Roster (${rosterCadetsCount} Cadets/CLs)
+              ↻ Sync Unit Roster (${rosterCadetsCount} Members)
             </button>
           ` : ''}
         </div>
 
         <!-- Instructor Awarding Controls (TO, HO, CI Only) -->
-        ${isInstructor ? renderInstructorAwardPanel(trophyProfiles) : ''}
+        ${isInstructor ? renderInstructorAwardPanel(trophyProfiles, isCommand) : ''}
 
         <!-- Recent Unit Honours Feed -->
         ${latestHonours.length > 0 ? `
@@ -297,7 +331,7 @@ export function renderHomePage(container) {
         <!-- Unit-Wide Cadet/CL Directory + Selected Trophy Case -->
         ${trophyProfiles.length === 0 ? `
           <div class="border border-dashed border-slate-300 rounded-xl p-10 text-center space-y-2">
-            <p class="text-sm font-semibold text-slate-600">No Cadet or Cadet Leader profiles synced yet.</p>
+            <p class="text-sm font-semibold text-slate-600">No Cadet, Cadet Leader, or CI profiles synced yet.</p>
             <p class="text-xs text-slate-400">
               ${isInstructor
                 ? 'Click "Sync Unit Roster" above (or add Cadets/CLs in the Admin Panel) to populate the unit trophy case.'
@@ -321,7 +355,7 @@ export function renderHomePage(container) {
                     ${activeProfile ? escapeHtml(formatRankName(activeProfile)) : 'Select a cadet'}
                     ${activeProfile && activeProfile.id === myProfileId ? `<span class="text-[11px] font-semibold text-emerald-300 ml-1">(You)</span>` : ''}
                   </div>
-                  ${activeProfile ? `<div class="text-[11px] text-slate-300">${escapeHtml(activeProfile.level || activeProfile.role)} • ${escapeHtml(activeProfile.role)}</div>` : ''}
+                  ${activeProfile ? `<div class="text-[11px] text-slate-300">${escapeHtml(trophySubLabel(activeProfile))}</div>` : ''}
                 </div>
                 <span class="shrink-0 text-xs font-bold bg-white/15 px-3 py-1.5 rounded-lg text-gold-400">
                   ${mobilePickerOpen ? 'Close ▴' : 'Switch Cadet ▾'}
@@ -331,7 +365,7 @@ export function renderHomePage(container) {
               <!-- Filter + Search + Cadet List -->
               <div class="${mobilePickerOpen ? 'block bg-slate-50 border border-slate-200 rounded-xl p-3 lg:bg-transparent lg:border-0 lg:p-0' : 'hidden'} lg:block space-y-3">
                 <div class="flex items-center gap-1.5 flex-wrap">
-                  ${['All', 'Sec 4', 'Sec 3', 'Sec 2', 'Sec 1'].map(sq => `
+                  ${['All', 'CI', 'Sec 4', 'Sec 3', 'Sec 2', 'Sec 1'].map(sq => `
                     <button data-hsq="${sq}" class="hsq-btn px-2.5 py-1 rounded-full text-[11px] font-semibold transition ${
                       state.homeProfileSquadFilter === sq ? 'bg-navy-900 text-gold-400' : 'bg-white lg:bg-slate-100 border border-slate-200 lg:border-0 text-slate-600 hover:bg-slate-200'
                     }">${sq}</button>
@@ -341,7 +375,7 @@ export function renderHomePage(container) {
                   type="text"
                   id="home-prof-search"
                   value="${escapeHtml(state.homeProfileSearch)}"
-                  placeholder="Find a cadet or senior..."
+                  placeholder="Find a cadet, senior, or CI..."
                   class="w-full border border-slate-300 bg-white rounded-lg px-3 py-1.5 text-xs focus:outline-none focus:border-navy-700"
                 />
                 <div class="space-y-1.5 max-h-[50vh] lg:max-h-[460px] overflow-y-auto pr-1">
@@ -363,7 +397,7 @@ export function renderHomePage(container) {
                             ${escapeHtml(formatRankName(p))}
                             ${isMe ? `<span class="text-[10px] font-semibold ml-1 ${isSelected ? 'text-gold-400' : 'text-emerald-700'}">(You)</span>` : ''}
                           </div>
-                          <div class="text-[11px] ${isSelected ? 'text-slate-300' : 'text-slate-500'}">${escapeHtml(p.level || p.role)} • ${escapeHtml(p.role)}</div>
+                          <div class="text-[11px] ${isSelected ? 'text-slate-300' : 'text-slate-500'}">${escapeHtml(trophySubLabel(p))}</div>
                         </div>
                         <div class="text-right shrink-0 text-[11px] font-semibold ${isSelected ? 'text-gold-400' : 'text-slate-500'}">
                           <div>🎖️ ${badgeCount}</div>
@@ -378,7 +412,7 @@ export function renderHomePage(container) {
 
             <!-- Right: Selected Cadet/CL 3-Tier Trophy Case -->
             <div class="lg:col-span-8">
-              ${activeProfile ? renderProfileTrophyCase(activeProfile, isInstructor, activeProfile.id === myProfileId) : ''}
+              ${activeProfile ? renderProfileTrophyCase(activeProfile, isCommand, isInstructor, activeProfile.id === myProfileId) : ''}
             </div>
           </div>
         `}
@@ -486,7 +520,7 @@ export function renderHomePage(container) {
 // ==========================================
 // 3-TIER TROPHY CASE RENDERER (CADET / CL)
 // ==========================================
-function renderProfileTrophyCase(p, isInstructor, isMe) {
+function renderProfileTrophyCase(p, isCommand, isInstructor, isMe) {
   const earnedBadges = p.badges || {};
   const tier1 = BADGE_CATALOG.filter(b => b.tier === 1);
   const tier2Groups = ['Policing & Community', 'Outdoor & Skills', 'National Education & Drill'];
@@ -500,14 +534,14 @@ function renderProfileTrophyCase(p, isInstructor, isMe) {
       <div class="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-slate-200">
         <div class="flex items-center gap-3">
           <div class="w-12 h-12 rounded-xl bg-navy-900 text-gold-400 flex items-center justify-center font-extrabold text-sm shadow-sm">
-            ${escapeHtml((p.level || p.role).replace('Sec ', 'S'))}
+            ${escapeHtml(trophyAvatarTag(p))}
           </div>
           <div>
             <h3 class="text-lg font-extrabold text-navy-900">
               ${escapeHtml(formatRankName(p))}
               ${isMe ? `<span class="text-xs font-semibold text-emerald-700 ml-1">(Your Trophy Case)</span>` : ''}
             </h3>
-            <p class="text-xs text-slate-500">${escapeHtml(p.level || 'N/A')} • ${escapeHtml(p.role)} • <strong>${earnedCount}/${BADGE_CATALOG.length}</strong> Badges • <strong>${trophies.length}</strong> Special Trophies</p>
+            <p class="text-xs text-slate-500">${escapeHtml(trophySubLabel(p))} • <strong>${earnedCount}/${BADGE_CATALOG.length}</strong> Badges • <strong>${trophies.length}</strong> Special Trophies</p>
           </div>
         </div>
       </div>
@@ -594,7 +628,7 @@ function renderProfileTrophyCase(p, isInstructor, isMe) {
                     <div class="text-[10px] text-slate-400 mt-1">Awarded by ${escapeHtml(tr.awardedBy || 'Instructor')} • ${escapeHtml(tr.dateLabel || '')}</div>
                   </div>
                 </div>
-                ${isInstructor ? `<button data-rm-trophy-prof="${escapeHtml(p.id)}" data-rm-trophy-id="${escapeHtml(tr.id)}" class="rm-trophy-btn text-[11px] text-red-400 hover:text-red-600 shrink-0" title="Remove trophy">✕</button>` : ''}
+                ${(isCommand || (isInstructor && p.role !== 'CI')) ? `<button data-rm-trophy-prof="${escapeHtml(p.id)}" data-rm-trophy-id="${escapeHtml(tr.id)}" class="rm-trophy-btn text-[11px] text-red-400 hover:text-red-600 shrink-0" title="Remove trophy">✕</button>` : ''}
               </div>
             `).join('')}
           </div>
@@ -607,7 +641,9 @@ function renderProfileTrophyCase(p, isInstructor, isMe) {
 // ==========================================
 // INSTRUCTOR BULK AWARD PANEL (TO / HO / CI)
 // ==========================================
-function renderInstructorAwardPanel(trophyProfiles) {
+function renderInstructorAwardPanel(trophyProfiles, isCommand) {
+  const awardableProfiles = isCommand ? trophyProfiles : trophyProfiles.filter(p => p.role !== 'CI');
+  const quickSquads = isCommand ? ['CI', 'Sec 1', 'Sec 2', 'Sec 3', 'Sec 4'] : ['Sec 1', 'Sec 2', 'Sec 3', 'Sec 4'];
   return `
     <details id="award-panel-details" ${awardPanelOpen ? 'open' : ''} class="bg-slate-50 border border-slate-200 rounded-xl overflow-hidden">
       <summary class="px-4 py-3 cursor-pointer font-bold text-xs text-navy-900 flex items-center justify-between hover:bg-slate-100">
@@ -673,21 +709,21 @@ function renderInstructorAwardPanel(trophyProfiles) {
           <!-- Recipient Selection (Whole Squad Quick-Select + Individual Checkboxes) -->
           <div class="space-y-2">
             <div class="flex flex-wrap items-center justify-between gap-2">
-              <label class="text-[11px] font-bold text-slate-700">Select Recipient(s) — Cadets & CLs Only</label>
+              <label class="text-[11px] font-bold text-slate-700">Select Recipient(s) — ${isCommand ? 'Cadets, CLs & CIs' : 'Cadets & CLs Only'}</label>
               <div class="flex items-center gap-1 flex-wrap">
-                ${['Sec 1', 'Sec 2', 'Sec 3', 'Sec 4'].map(sq => `
+                ${quickSquads.map(sq => `
                   <button type="button" data-pick-sq="${sq}" class="pick-sq-btn text-[10px] font-semibold bg-white hover:bg-indigo-50 border border-slate-300 px-2 py-0.5 rounded transition">+ ${sq}</button>
                 `).join('')}
                 <button type="button" id="pick-clear-btn" class="text-[10px] text-slate-500 hover:underline ml-1">Clear</button>
               </div>
             </div>
             <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-1.5 max-h-40 overflow-y-auto bg-white border border-slate-200 rounded-lg p-2">
-              ${trophyProfiles.length === 0 ? `
+              ${awardableProfiles.length === 0 ? `
                 <p class="text-[11px] text-slate-400 p-2">Sync unit roster first to select recipients.</p>
-              ` : trophyProfiles.map(p => `
+              ` : awardableProfiles.map(p => `
                 <label class="flex items-center gap-2 text-xs px-2 py-1 rounded hover:bg-slate-50 cursor-pointer">
-                  <input type="checkbox" value="${escapeHtml(p.id)}" data-prof-sq="${escapeHtml(p.level || '')}" class="aw-rec-chk rounded border-slate-300 text-navy-800" />
-                  <span class="truncate">${escapeHtml(formatRankName(p))} <span class="text-slate-400">(${escapeHtml(p.level || p.role)})</span></span>
+                  <input type="checkbox" value="${escapeHtml(p.id)}" data-prof-sq="${escapeHtml(trophyShortLevel(p))}" class="aw-rec-chk rounded border-slate-300 text-navy-800" />
+                  <span class="truncate">${escapeHtml(formatRankName(p))} <span class="text-slate-400">(${escapeHtml(trophyShortLevel(p))})</span></span>
                 </label>
               `).join('')}
             </div>
@@ -865,7 +901,7 @@ function bindHomeEvents(container, ctx) {
       e.preventDefault();
       const recipientIds = Array.from(container.querySelectorAll('.aw-rec-chk:checked')).map(c => c.value);
       if (recipientIds.length === 0) {
-        await showAlert('Select at least one Cadet or Cadet Leader.', { title: 'No Recipients Selected' });
+        await showAlert('Select at least one recipient.', { title: 'No Recipients Selected' });
         return;
       }
 
