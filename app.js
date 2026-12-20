@@ -1,7 +1,7 @@
 import { signInWithPopup, signOut, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-auth.js";
 import { doc, getDoc, setDoc, collection, getDocs, onSnapshot, query, orderBy, serverTimestamp } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
 
-import { auth, db, provider, state, ROLE_TABS, escapeHtml, formatSGD, getMillis, todayISO, getPendingActionItemsForRole, getUpcomingBirthdays, isTaskAssignedToUser, formatRankName } from "./core.js";
+import { auth, db, provider, state, ROLE_TABS, escapeHtml, formatSGD, getMillis, todayISO, getPendingActionItemsForRole, getUpcomingBirthdays, isTaskAssignedToUser, formatRankName, navigateTo, getNotificationsForUser, markNotifRead, markAllNotifsRead, isQuietHoursSGT } from "./core.js";
 import { renderHomePage } from "./home.js";
 import { renderSubmissionsHub, renderVettingHub } from "./vetting.js";
 import { renderScheduleAndHq } from "./schedule.js";
@@ -66,7 +66,107 @@ document.getElementById('google-login-btn').addEventListener('click', async () =
   }
 });
 
-const handleLogout = () => { clearListeners(); signOut(auth); };
+let notifTimer = null;
+
+function clearNotifTimer() {
+  if (notifTimer) { clearInterval(notifTimer); notifTimer = null; }
+}
+
+const handleLogout = () => {
+  clearListeners();
+  clearNotifTimer();
+  document.getElementById('notif-dropdown')?.classList.add('hidden');
+  signOut(auth);
+};
+
+// Notification Bell Toggle & Outside Click
+const notifBellBtn = document.getElementById('notif-bell-btn');
+const notifDropdown = document.getElementById('notif-dropdown');
+const notifMarkAllBtn = document.getElementById('notif-mark-all-btn');
+
+if (notifBellBtn && notifDropdown) {
+  notifBellBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    notifDropdown.classList.toggle('hidden');
+    if (!notifDropdown.classList.contains('hidden')) renderNotificationBell();
+  });
+  document.addEventListener('click', (e) => {
+    const wrap = document.getElementById('notif-wrap');
+    if (wrap && !wrap.contains(e.target)) notifDropdown.classList.add('hidden');
+  });
+}
+
+if (notifMarkAllBtn) {
+  notifMarkAllBtn.addEventListener('click', () => {
+    if (!state.currentUserProfile) return;
+    const all = getNotificationsForUser(state.activeRoleView, state.currentUserProfile);
+    markAllNotifsRead(state.currentUserProfile.email, all.map(n => n.id));
+    renderNotificationBell();
+  });
+}
+
+function formatNotifTime(ts) {
+  if (!ts) return '';
+  const diffMin = Math.floor((Date.now() - ts) / 60000);
+  if (diffMin < 1) return 'Just now';
+  if (diffMin < 60) return `${diffMin}m ago`;
+  const diffHr = Math.floor(diffMin / 60);
+  if (diffHr < 24) return `${diffHr}h ago`;
+  return new Date(ts).toLocaleDateString('en-SG', { day: 'numeric', month: 'short' });
+}
+
+export function renderNotificationBell() {
+  const badge = document.getElementById('notif-badge');
+  const headerCount = document.getElementById('notif-header-count');
+  const quietBanner = document.getElementById('notif-quiet-banner');
+  const listEl = document.getElementById('notif-list');
+  if (!badge || !listEl || !state.currentUserProfile) return;
+
+  const notifs = getNotificationsForUser(state.activeRoleView, state.currentUserProfile);
+  const unread = notifs.filter(n => !n.read);
+
+  if (unread.length > 0) {
+    badge.textContent = unread.length > 99 ? '99+' : String(unread.length);
+    badge.classList.remove('hidden');
+  } else {
+    badge.classList.add('hidden');
+  }
+  if (headerCount) headerCount.textContent = String(unread.length);
+  if (quietBanner) quietBanner.classList.toggle('hidden', !isQuietHoursSGT());
+
+  if (notifs.length === 0) {
+    listEl.innerHTML = `<div class="p-6 text-center text-xs text-slate-400">You're all caught up! No new notifications.</div>`;
+    return;
+  }
+
+  listEl.innerHTML = notifs.slice(0, 30).map((n, idx) => `
+    <button type="button" data-nidx="${idx}" class="notif-item-btn w-full text-left px-4 py-3 flex items-start gap-3 transition hover:bg-slate-50 ${
+      n.read ? 'bg-white' : (n.urgent ? 'bg-red-50/60' : 'bg-amber-50/40')
+    }">
+      <span class="text-base leading-none mt-0.5 shrink-0">${n.icon}</span>
+      <div class="flex-1 min-w-0">
+        <div class="flex items-center justify-between gap-2">
+          <span class="text-[10px] font-bold uppercase tracking-wide ${n.urgent ? 'text-red-700' : 'text-navy-700'}">${escapeHtml(n.category)}</span>
+          <span class="text-[10px] text-slate-400 shrink-0">${escapeHtml(formatNotifTime(n.ts))}</span>
+        </div>
+        <div class="text-xs ${n.read ? 'font-medium text-slate-700' : 'font-bold text-navy-900'} mt-0.5 leading-snug">${escapeHtml(n.title)}</div>
+        <div class="text-[11px] text-slate-500 mt-0.5 leading-snug">${escapeHtml(n.meta)}</div>
+      </div>
+      ${!n.read ? `<span class="w-2 h-2 rounded-full ${n.urgent ? 'bg-red-500' : 'bg-gold-500'} mt-1.5 shrink-0"></span>` : ''}
+    </button>
+  `).join('');
+
+  listEl.querySelectorAll('.notif-item-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const item = notifs[Number(btn.dataset.nidx)];
+      if (!item) return;
+      markNotifRead(state.currentUserProfile.email, item.id);
+      notifDropdown?.classList.add('hidden');
+      renderNotificationBell();
+      if (item.nav) navigateTo(item.nav.tab, item.nav);
+    });
+  });
+}
 document.getElementById('logout-btn').addEventListener('click', handleLogout);
 document.getElementById('pending-logout-btn').addEventListener('click', handleLogout);
 
@@ -75,6 +175,7 @@ document.getElementById('preview-role-select').addEventListener('change', (e) =>
   state.activeRoleView = e.target.value;
   state.activeTab = getVisibleTabs()[0].id;
   renderNavAndContent();
+  renderNotificationBell();
 });
 
 // Auth Listener
@@ -129,8 +230,11 @@ onAuthStateChanged(auth, async (user) => {
     }
 
     startRealtimeListeners();
+    clearNotifTimer();
+    notifTimer = setInterval(renderNotificationBell, 60000);
     state.activeTab = getVisibleTabs()[0].id;
     renderNavAndContent();
+    renderNotificationBell();
     showScreen('app');
   } catch (err) {
     console.error('Portal initialization error:', err);
@@ -166,6 +270,7 @@ function startRealtimeListeners() {
     onSnapshot(doc(db, 'settings', 'unitHome'), (snap) => {
       if (snap.exists()) {
         state.unitHome = { ...state.unitHome, ...snap.data() };
+        renderNotificationBell();
         if (state.activeTab === 'home') renderContent();
       }
     }, onErr('unitHome'))
@@ -174,6 +279,7 @@ function startRealtimeListeners() {
   unsubscribes.push(
     onSnapshot(collection(db, 'pollVotes'), (snap) => {
       state.allPollVotes = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+      renderNotificationBell();
       if (state.activeTab === 'home') renderContent();
     }, onErr('pollVotes'))
   );
@@ -228,6 +334,7 @@ function startRealtimeListeners() {
       state.allHqActivities = snap.docs
         .map(d => ({ id: d.id, ...d.data() }))
         .sort((a, b) => (a.date || '').localeCompare(b.date || ''));
+      renderNotificationBell();
       if (['home', 'schedule', 'overview'].includes(state.activeTab)) renderContent();
     }, onErr('hqActivities'))
   );
@@ -299,6 +406,7 @@ function getTabBadgeCount(tabId) {
 }
 
 export function renderNavTabs() {
+  renderNotificationBell();
   const navEl = document.getElementById('nav-tabs');
   if (!navEl || !state.currentUserProfile) return;
   const tabs = getVisibleTabs();

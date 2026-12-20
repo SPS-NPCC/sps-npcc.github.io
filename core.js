@@ -966,3 +966,259 @@ export function showAlert(message, opts = {}) {
 export function showPrompt(message, opts = {}) {
   return openDialog({ mode: 'prompt', message, ...opts });
 }
+
+
+// ==========================================
+// IN-APP NOTIFICATION ENGINE (CLIENT-SIDE, NO BACKEND REQUIRED)
+// ==========================================
+function shiftDateISO(dateStr, deltaDays) {
+  const ms = Date.parse(dateStr + 'T00:00:00Z');
+  if (isNaN(ms)) return null;
+  return new Date(ms + deltaDays * 86400000).toISOString().split('T')[0];
+}
+
+// Returns the Thursday (YYYY-MM-DD) of the Mon-Sun week containing dateStr
+function getThursdayOfWeekISO(dateStr) {
+  const ms = Date.parse(dateStr + 'T00:00:00Z');
+  if (isNaN(ms)) return null;
+  const d = new Date(ms);
+  const dayOfWeek = d.getUTCDay(); // 0=Sun, 1=Mon, ..., 4=Thu, 5=Fri, 6=Sat
+  const daysFromMon = dayOfWeek === 0 ? 6 : dayOfWeek - 1;
+  const mondayMs = ms - daysFromMon * 86400000;
+  const thursdayMs = mondayMs + 3 * 86400000;
+  return new Date(thursdayMs).toISOString().split('T')[0];
+}
+
+function getNotifStorageKey(email) {
+  return `sps_npcc_read_notifs_${profileIdFromEmail(email || '')}`;
+}
+
+export function getReadNotifIds(email) {
+  try {
+    const raw = localStorage.getItem(getNotifStorageKey(email));
+    if (!raw) return new Set();
+    const arr = JSON.parse(raw);
+    return new Set(Array.isArray(arr) ? arr : []);
+  } catch {
+    return new Set();
+  }
+}
+
+export function markNotifRead(email, notifId) {
+  const set = getReadNotifIds(email);
+  set.add(notifId);
+  try {
+    // Keep last 300 IDs to avoid unbounded localStorage growth
+    const arr = Array.from(set).slice(-300);
+    localStorage.setItem(getNotifStorageKey(email), JSON.stringify(arr));
+  } catch {}
+}
+
+export function markAllNotifsRead(email, notifIds = []) {
+  const set = getReadNotifIds(email);
+  notifIds.forEach(id => set.add(id));
+  try {
+    const arr = Array.from(set).slice(-300);
+    localStorage.setItem(getNotifStorageKey(email), JSON.stringify(arr));
+  } catch {}
+}
+
+export function isQuietHoursSGT() {
+  try {
+    const hourStr = new Intl.DateTimeFormat('en-SG', {
+      hour: 'numeric',
+      hour12: false,
+      timeZone: 'Asia/Singapore'
+    }).format(new Date());
+    const h = Number(hourStr);
+    return h >= 22 || h < 6;
+  } catch {
+    const h = new Date().getHours();
+    return h >= 22 || h < 6;
+  }
+}
+
+export function getNotificationsForUser(roleView, profile) {
+  if (!profile || !profile.email) return [];
+  const nowMs = Date.now();
+  const readSet = getReadNotifIds(profile.email);
+  const myProfileId = profileIdFromEmail(profile.email);
+  const isCommand = ['TO', 'HO'].includes(roleView);
+  const items = [];
+
+  // 1. UTN Updates (Approved/Published + Thursday 1900h reminder of training week)
+  state.allTrainingNotices
+    .filter(n => n.status === 'Approved' && !isPastDate(n.trainingDate))
+    .forEach(n => {
+      const pubMs = getMillis(n.updatedAt || n.createdAt);
+      items.push({
+        id: `utn_pub_${n.id}`,
+        category: 'UTN',
+        icon: '📋',
+        urgent: false,
+        title: `UTN Published: ${n.title}`,
+        meta: `Training on ${n.trainingDate} • Approved by ${n.approvedBy || 'TO'}`,
+        ts: pubMs,
+        read: readSet.has(`utn_pub_${n.id}`),
+        nav: { tab: 'schedule' }
+      });
+
+      const thuISO = getThursdayOfWeekISO(n.trainingDate);
+      if (thuISO && thuISO <= n.trainingDate) {
+        const thu1900Ms = Date.parse(`${thuISO}T19:00:00+08:00`);
+        if (!isNaN(thu1900Ms) && nowMs >= thu1900Ms) {
+          items.push({
+            id: `utn_thu19_${n.id}`,
+            category: 'Reminder',
+            icon: '⏰',
+            urgent: false,
+            title: `Training Reminder: ${n.title}`,
+            meta: `Check attire, reporting time & packing list for ${n.trainingDate}.`,
+            ts: thu1900Ms,
+            read: readSet.has(`utn_thu19_${n.id}`),
+            nav: { tab: 'schedule' }
+          });
+        }
+      }
+    });
+
+  // 2. HQ Events (Only for those involved: First out + 1 day before at 1900h)
+  state.allHqActivities
+    .filter(a => !isPastDate(a.date) && isUserAssignedToHq(a, profile))
+    .forEach(a => {
+      const createdMs = getMillis(a.createdAt || a.updatedAt);
+      items.push({
+        id: `hq_new_${a.id}`,
+        category: 'HQ Event',
+        icon: '🗓️',
+        urgent: false,
+        title: `New HQ Event: ${a.title}`,
+        meta: `${a.date} • ${a.venue || 'HQ / External'}`,
+        ts: createdMs,
+        read: readSet.has(`hq_new_${a.id}`),
+        nav: { tab: 'schedule' }
+      });
+
+      const prevISO = shiftDateISO(a.date, -1);
+      if (prevISO) {
+        const prev1900Ms = Date.parse(`${prevISO}T19:00:00+08:00`);
+        if (!isNaN(prev1900Ms) && nowMs >= prev1900Ms) {
+          const diff = daysUntil(a.date);
+          const whenLabel = diff === 0 ? 'Today' : 'Tomorrow';
+          items.push({
+            id: `hq_rem_${a.id}`,
+            category: 'Reminder',
+            icon: '⏰',
+            urgent: diff === 0,
+            title: `HQ Event ${whenLabel}: ${a.title}`,
+            meta: `${a.date} • ${a.venue || 'HQ / External'}`,
+            ts: prev1900Ms,
+            read: readSet.has(`hq_rem_${a.id}`),
+            nav: { tab: 'schedule' }
+          });
+        }
+      }
+    });
+
+  // 3. Tasks (New tasks assigned to user + when they become urgent: <= 1 day left / overdue)
+  const taskNav = isCommand ? { tab: 'ops', opsSubTab: 'tasks' } : { tab: 'tasks' };
+  state.allTasks
+    .filter(t => t.status !== 'Done' && isTaskAssignedToUser(t, roleView, profile))
+    .forEach(t => {
+      const createdMs = getMillis(t.createdAt || t.updatedAt);
+      items.push({
+        id: `task_new_${t.id}`,
+        category: 'Task',
+        icon: '📌',
+        urgent: false,
+        title: `New Task: ${t.title}`,
+        meta: `By ${t.createdBy || 'Instructor'}${t.dueDate ? ` • Due ${t.dueDate}` : ''}`,
+        ts: createdMs,
+        read: readSet.has(`task_new_${t.id}`),
+        nav: taskNav
+      });
+
+      if (t.dueDate) {
+        const diff = daysUntil(t.dueDate);
+        if (diff !== null && diff <= 1) {
+          const prevISO = shiftDateISO(t.dueDate, -1) || t.dueDate;
+          const urgMs = Math.max(createdMs, Date.parse(`${prevISO}T00:00:00+08:00`) || nowMs);
+          const statusTxt = diff < 0 ? 'Overdue' : diff === 0 ? 'Due Today' : 'Due Tomorrow';
+          items.push({
+            id: `task_urg_${t.id}`,
+            category: 'Urgent',
+            icon: '🚨',
+            urgent: true,
+            title: `Urgent Task: ${t.title}`,
+            meta: `${statusTxt} (${t.dueDate}) • By ${t.createdBy || 'Instructor'}`,
+            ts: urgMs,
+            read: readSet.has(`task_urg_${t.id}`),
+            nav: taskNav
+          });
+        }
+      }
+    });
+
+  // 4. New Polls
+  const poll = state.unitHome?.poll;
+  if (poll && poll.id && poll.question) {
+    const idParts = String(poll.id).split('_');
+    const pollMs = Number(idParts[1]) || getMillis(state.unitHome?.updatedAt) || nowMs;
+    const hasVoted = state.allPollVotes.some(v => v.pollId === poll.id && v.voterId === myProfileId);
+    items.push({
+      id: `poll_${poll.id}`,
+      category: 'Poll',
+      icon: '📊',
+      urgent: false,
+      title: `New Unit Poll: ${poll.question}`,
+      meta: hasVoted ? '✓ You have voted • View results on Home' : `By ${poll.createdBy || 'Instructor'} • Tap to vote`,
+      ts: pollMs,
+      read: hasVoted || readSet.has(`poll_${poll.id}`),
+      nav: { tab: 'home' }
+    });
+  }
+
+  // 5. CL Vetting Updates (when CIs/TOs vet a CL's UTN or Lesson Plan)
+  if (roleView === 'CL') {
+    state.allTrainingNotices
+      .filter(n => n.submittedByEmail === profile.email && !isPastDate(n.trainingDate) && ['Revisions Needed', 'Pending TO Approval', 'Approved'].includes(n.status))
+      .forEach(n => {
+        const rev = n.revisionCount || 1;
+        const nid = `cl_utn_${n.id}_${n.status}_${rev}`;
+        const isRev = n.status === 'Revisions Needed';
+        items.push({
+          id: nid,
+          category: 'Vetting',
+          icon: isRev ? '↺' : '✓',
+          urgent: isRev,
+          title: `UTN ${n.status}: ${n.title}`,
+          meta: `Updated by ${n.approvedBy || n.vettedBy || 'CI/TO'} • Training ${n.trainingDate}`,
+          ts: getMillis(n.updatedAt || n.createdAt),
+          read: readSet.has(nid),
+          nav: { tab: 'submissions', subTab: 'utn' }
+        });
+      });
+
+    state.allLessonPlans
+      .filter(lp => lp.submittedByEmail === profile.email && !isPastDate(lp.trainingDate) && ['Revisions Needed', 'Approved'].includes(lp.status))
+      .forEach(lp => {
+        const rev = lp.revisionCount || 1;
+        const nid = `cl_lp_${lp.id}_${lp.status}_${rev}`;
+        const isRev = lp.status === 'Revisions Needed';
+        items.push({
+          id: nid,
+          category: 'Vetting',
+          icon: isRev ? '↺' : '✓',
+          urgent: isRev,
+          title: `Lesson Plan ${lp.status}: ${lp.title}`,
+          meta: `Updated by ${lp.vettedBy || 'CI'} • Training ${lp.trainingDate}`,
+          ts: getMillis(lp.updatedAt || lp.createdAt),
+          read: readSet.has(nid),
+          nav: { tab: 'submissions', subTab: 'lp' }
+        });
+      });
+  }
+
+  // Sort: newest first
+  return items.sort((a, b) => (b.ts || 0) - (a.ts || 0));
+}
