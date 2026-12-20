@@ -1,4 +1,4 @@
-import { doc, setDoc, updateDoc, deleteDoc, writeBatch, serverTimestamp } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
+import { doc, getDoc, setDoc, updateDoc, deleteDoc, writeBatch, serverTimestamp } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
 import { db, state, escapeHtml, parseBirthdayToMMDD, formatBirthdayMMDD, profileIdFromEmail, showConfirm, showAlert, showPrompt } from "./core.js";
 
 const MONTHS = [
@@ -32,6 +32,16 @@ function showToast(msg, container) {
       if (el) el.classList.add('hidden');
     }
   }, 4000);
+}
+
+// Helper to safely commit Firestore operations even if a migration exceeds 500 writes
+async function commitBatchedOps(ops) {
+  const CHUNK_SIZE = 450;
+  for (let i = 0; i < ops.length; i += CHUNK_SIZE) {
+    const batch = writeBatch(db);
+    ops.slice(i, i + CHUNK_SIZE).forEach(op => op(batch));
+    await batch.commit();
+  }
 }
 
 export function renderAdminPanel(container) {
@@ -108,8 +118,11 @@ export function renderAdminPanel(container) {
             <p class="text-xs text-slate-500 mb-4">Quick-edit Rank & Squad directly in the table, or click "Edit" for full details.</p>
             <form id="add-user-form" class="space-y-3">
               <div>
-                <label class="block text-xs font-semibold text-slate-700 mb-1">Google Email</label>
-                <input type="email" id="f-email" required placeholder="cadet@gmail.com" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-navy-700" />
+                <div class="flex items-center justify-between mb-1">
+                  <label class="block text-xs font-semibold text-slate-700">Google Email</label>
+                  <button type="button" id="change-email-btn" class="hidden text-[11px] font-semibold text-navy-700 hover:underline">Change Email</button>
+                </div>
+                <input type="email" id="f-email" required placeholder="cadet@gmail.com" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-navy-700 read-only:bg-slate-100 read-only:text-slate-600" />
               </div>
               <div>
                 <label class="block text-xs font-semibold text-slate-700 mb-1">Full Name</label>
@@ -554,15 +567,165 @@ export function renderAdminPanel(container) {
   // Single Add / Edit Member Form
   const form = document.getElementById('add-user-form');
   const resetBtn = document.getElementById('admin-form-reset');
+  const changeEmailBtn = document.getElementById('change-email-btn');
 
   function clearForm() {
     form.reset();
     document.getElementById('f-email').readOnly = false;
     document.getElementById('admin-form-title').textContent = 'Add / Edit Member';
     resetBtn.classList.add('hidden');
+    changeEmailBtn.classList.add('hidden');
+    delete changeEmailBtn.dataset.oldEmail;
   }
 
   resetBtn.addEventListener('click', clearForm);
+
+  // Change Email (migrates user doc, Trophy Case profile, attendance, tasks, and HQ assignments)
+  changeEmailBtn.addEventListener('click', async () => {
+    const oldEmail = (changeEmailBtn.dataset.oldEmail || '').trim().toLowerCase();
+    if (!oldEmail) return;
+
+    const rawNew = await showPrompt(
+      `Enter the new Google login email for ${oldEmail}:`,
+      {
+        title: 'Change Member Email',
+        defaultValue: oldEmail,
+        inputType: 'email',
+        placeholder: 'new.email@gmail.com',
+        confirmText: 'Continue'
+      }
+    );
+    if (rawNew === null) return;
+
+    const newEmail = rawNew.trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(newEmail)) {
+      await showAlert('Please enter a valid email address.', { title: 'Invalid Email' });
+      return;
+    }
+    if (newEmail === oldEmail) {
+      await showAlert('The new email is the same as the current email.', { title: 'No Change' });
+      return;
+    }
+    if (state.allUsers.some(u => u.email === newEmail)) {
+      await showAlert(`${newEmail} already exists in the unit roster. Remove or merge the duplicate first.`, { title: 'Email Already Exists' });
+      return;
+    }
+
+    const oldPid = profileIdFromEmail(oldEmail);
+    const newPid = profileIdFromEmail(newEmail);
+    const matchingAttendance = state.allAttendance.filter(
+      s => s.records && Object.prototype.hasOwnProperty.call(s.records, oldEmail)
+    );
+    const matchingTasks = state.allTasks.filter(
+      t => t.assignedTo === oldEmail || t.createdByEmail === oldEmail
+    );
+    const matchingHq = state.allHqActivities.filter(
+      a => Array.isArray(a.assignedMembers) && a.assignedMembers.some(m => m.email === oldEmail)
+    );
+    const isSelf = oldEmail === state.currentUserProfile.email;
+
+    const summaryLines = [
+      `Move account from:`,
+      `${oldEmail}  →  ${newEmail}`,
+      ``,
+      `This will migrate:`,
+      `• User account, rank, role, squad & permissions`,
+      `• Digital Trophy Case (badges & trophies)`,
+      `• ${matchingAttendance.length} attendance roll call record(s)`,
+      `• ${matchingTasks.length} individual task reference(s)`,
+      `• ${matchingHq.length} HQ activity assignment(s)`
+    ];
+    if (isSelf) {
+      summaryLines.push(
+        ``,
+        `Warning: This is your own admin account. Right after saving, sign out and sign back in using ${newEmail}.`
+      );
+    }
+
+    const ok = await showConfirm(summaryLines.join('\n'), {
+      title: 'Confirm Email Change',
+      confirmText: 'Migrate & Save',
+      danger: isSelf
+    });
+    if (!ok) return;
+
+    try {
+      const [oldUserSnap, oldProfSnap] = await Promise.all([
+        getDoc(doc(db, 'users', oldEmail)),
+        getDoc(doc(db, 'cadetProfiles', oldPid))
+      ]);
+
+      if (!oldUserSnap.exists()) {
+        await showAlert('Could not find the existing user record in Firebase.', { title: 'Migration Failed' });
+        return;
+      }
+
+      const ops = [];
+
+      // 1. User document
+      const userData = { ...oldUserSnap.data(), updatedAt: serverTimestamp() };
+      ops.push(b => b.set(doc(db, 'users', newEmail), userData));
+      ops.push(b => b.delete(doc(db, 'users', oldEmail)));
+
+      // 2. Digital Trophy Case profile
+      if (oldProfSnap.exists()) {
+        const profData = { ...oldProfSnap.data(), updatedAt: serverTimestamp() };
+        ops.push(b => b.set(doc(db, 'cadetProfiles', newPid), profData));
+        ops.push(b => b.delete(doc(db, 'cadetProfiles', oldPid)));
+      }
+
+      // 3. Attendance records
+      matchingAttendance.forEach(sess => {
+        const nextRecords = { ...(sess.records || {}) };
+        nextRecords[newEmail] = nextRecords[oldEmail];
+        delete nextRecords[oldEmail];
+        ops.push(b => b.update(doc(db, 'attendance', sess.id), {
+          records: nextRecords,
+          updatedAt: serverTimestamp()
+        }));
+      });
+
+      // 4. Individual tasks
+      matchingTasks.forEach(t => {
+        const patch = { updatedAt: serverTimestamp() };
+        if (t.assignedTo === oldEmail) patch.assignedTo = newEmail;
+        if (t.createdByEmail === oldEmail) patch.createdByEmail = newEmail;
+        ops.push(b => b.update(doc(db, 'tasks', t.id), patch));
+      });
+
+      // 5. HQ activities individual assignments
+      matchingHq.forEach(a => {
+        const nextMembers = (a.assignedMembers || []).map(m =>
+          m.email === oldEmail ? { ...m, email: newEmail } : m
+        );
+        ops.push(b => b.update(doc(db, 'hqActivities', a.id), {
+          assignedMembers: nextMembers,
+          updatedAt: serverTimestamp()
+        }));
+      });
+
+      await commitBatchedOps(ops);
+
+      if (selectedEmails.has(oldEmail)) {
+        selectedEmails.delete(oldEmail);
+        selectedEmails.add(newEmail);
+      }
+
+      clearForm();
+
+      if (isSelf) {
+        await showAlert(
+          `Your email has been changed to ${newEmail}. Please click Sign Out and sign back in with ${newEmail} to continue.`,
+          { title: 'Email Updated — Sign In Again' }
+        );
+      } else {
+        showToast(`Migrated ${oldEmail} → ${newEmail} successfully.`, container);
+      }
+    } catch (err) {
+      console.error('Email migration failed:', err);
+      await showAlert(`Could not change email: ${err.message}`, { title: 'Migration Failed' });
+    }
+  });
 
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -615,6 +778,8 @@ export function renderAdminPanel(container) {
       document.getElementById('f-admin').checked = !!u.isAdmin;
       document.getElementById('admin-form-title').textContent = `Editing: ${u.name}`;
       resetBtn.classList.remove('hidden');
+      changeEmailBtn.dataset.oldEmail = u.email;
+      changeEmailBtn.classList.remove('hidden');
       window.scrollTo({ top: 0, behavior: 'smooth' });
     });
   });
