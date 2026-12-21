@@ -18,38 +18,39 @@ const UNIFORM_ROLES = ['Cadet', 'CL', 'CI'];
 const STARTER_EPISODES = [
   {
     id: 'ep_starter_1',
-    title: 'Ironing & Shirt Creases',
+    title: 'Ironing Shirt & Trousers',
     status: 'Coming Soon',
     url: '',
-    summary: 'How to press crisp creases on your NPCC uniform shirt and trousers without leaving shine marks.',
+    summary: 'How to press crisp, distinct iron lines on your No. 3 shirt and trousers without multiple crease lines.',
     steps: [
-      'Use a damp pressing cloth or low-medium steam setting on dark fabric.',
-      'Align collar points evenly and press the centre placket flat.',
-      'Press two vertical front creases passing through the centre of each breast pocket.'
+      'Sleeve iron lines must start from the back of the shoulder lapels—distinct single line, no multiple lines.',
+      'Press pockets flat with press studs clipped on; collars must be standing with lapels just touching the seamlines.',
+      'Trouser front iron lines start from the inside of the 2 belt loops closest to the zipper; back iron lines meet at the centre seamline to form an inverted "V".',
+      'Remove all loose threads and creases; trousers must minimally cover the ankles with hems parallel to the ground.'
     ]
   },
   {
     id: 'ep_starter_2',
-    title: 'Beret Shaping & Cap Badge',
+    title: 'Beret Seasoning',
     status: 'Coming Soon',
     url: '',
-    summary: 'Step-by-step guide to shaving, soaking, and shaping your beret so it sits cleanly above the brow.',
+    summary: 'Step-by-step guide to shaving, soaking, and shaping your beret so it sits cleanly on the head.',
     steps: [
       'Position the cap badge directly above the left eye.',
-      'Keep the headband horizontal, roughly 2 cm (1–2 fingers) above the eyebrows.',
-      'Pull the excess fabric neatly down to the right side.'
+      'Keep the headband parallel to the ground, roughly 2 cm (1–2 fingers) above the eyebrows.',
+      'Pull excess fabric neatly down to the right side so the beret fits snugly and does not shift.'
     ]
   },
   {
     id: 'ep_starter_3',
-    title: 'Polishing Boots',
+    title: 'Polishing Boots & Tying of Bootlaces',
     status: 'Coming Soon',
     url: '',
-    summary: 'Base-coating and bulling your drill boots for a clean, parade-ready shine.',
+    summary: 'Blackening, polishing, and lacing your HQ-issued boots for a clean, parade-ready finish.',
     steps: [
-      'Brush off dust and dirt before applying a thin layer of black polish.',
-      'Buff with a horsehair brush, then build shine using small circular motions with a damp cotton cloth.',
-      'Tuck boot laces neatly inside the collar of the boots.'
+      'Only HQ-issued boots are to be worn—keep the entire boot blackened and free of dirt or dust, including the sides.',
+      'Wear only long, plain black socks; socks should be visible at the top of the boots.',
+      'Tuck bootlaces neatly inside the collar of the boots after tying.'
     ]
   },
   {
@@ -57,23 +58,23 @@ const STARTER_EPISODES = [
     title: 'Pinning Badges & Name Tag',
     status: 'Coming Soon',
     url: '',
-    summary: 'Using a ruler and cardboard backing to keep your badges straight, flush, and secure.',
+    summary: 'Using a ruler to keep your name tag, collar lapels, and buttons properly aligned.',
     steps: [
-      'Left chest: pin badges flush directly on top of the breast pocket flap with no gap.',
-      'Right chest: measure 1 cm above the pocket flap for the name tag, then another 1 cm above the name tag before badges.',
-      'Align the centre of each row directly above the breast pocket button.'
+      'Name tag: centralised with reference to and pinned 1 cm above the right breast pocket flap.',
+      'Buttons: all buttons point downwards, except shoulder buttons which point outwards.',
+      'Collar lapels: just touching the seamlines of the collar; keep the shirt free of loose threads.'
     ]
   },
   {
     id: 'ep_starter_5',
-    title: 'Belt, Brass & Final Inspection',
+    title: 'Final Inspection',
     status: 'Coming Soon',
     url: '',
-    summary: 'Quick pre-parade mirror check from head to toe before stepping off.',
+    summary: 'Quick head-to-toe pre-parade mirror check covering attire, belt, grooming, and bearing.',
     steps: [
-      'Ensure the belt buckle aligns vertically with the shirt placket and trouser fly.',
-      'Check that sleeve Unit Formation badges sit 5–7 cm (4 fingers) below the shoulder seam.',
-      'Verify hair, nails, and socks meet unit grooming standards.'
+      'Shirt tucked in with gathers pushed to the side, showing at least 1½ of the belt width; belt dust-free, inserted from the left through all loops, runner 2 fingers from the end, buckle aligned with shirt buttons and zipper.',
+      'Trousers worn at waist (not hips) with no gathers at bottom; long plain black socks and clean blackened boots.',
+      'Male grooming: natural hair colour, short sides/back, hair off eyebrows/ears/collar, sideburns above half of ear, clean-shaven (except practising Sikhs), trimmed nails, black watch/strap only, no decorative accessories or visible tattoos, spectacle hooks/bands if needed.'
     ]
   }
 ];
