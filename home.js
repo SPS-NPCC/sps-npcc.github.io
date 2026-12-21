@@ -46,7 +46,7 @@ function parseInstagramUrl(raw = '') {
     type,
     shortcode,
     url: `https://www.instagram.com/${type}/${shortcode}/`,
-    embedUrl: `https://www.instagram.com/${type}/${shortcode}/embed/captioned/`
+    embedUrl: `https://www.instagram.com/${type}/${shortcode}/embed/`
   };
 }
 
@@ -683,7 +683,7 @@ function renderInstagramSection(isInstructor) {
   igSlideIndex[acct.key] = idx;
   const current = posts[idx] || null;
   const embedSrc = current
-    ? (current.embedUrl || `https://www.instagram.com/${current.type === 'reel' ? 'reel' : current.type === 'tv' ? 'tv' : 'p'}/${current.shortcode}/embed/captioned/`)
+    ? (current.embedUrl || `https://www.instagram.com/${current.type === 'reel' ? 'reel' : current.type === 'tv' ? 'tv' : 'p'}/${current.shortcode}/embed/`)
     : '';
 
   return `
@@ -734,9 +734,9 @@ function renderInstagramSection(isInstructor) {
               <iframe
                 id="ig-embed-frame"
                 src="${escapeHtml(embedSrc)}"
-                class="w-full h-[480px] sm:h-[540px] bg-white block"
+                class="w-full h-[540px] sm:h-[620px] bg-white block"
                 frameborder="0"
-                scrolling="yes"
+                scrolling="no"
                 allowtransparency="true"
                 loading="lazy"
                 title="Instagram post from ${escapeHtml(acct.handle)}"
@@ -823,7 +823,7 @@ function updateIgSlideInPlace() {
   const playBtn = document.getElementById('ig-play-btn');
   if (!frame) return;
 
-  const nextSrc = current.embedUrl || `https://www.instagram.com/${current.type === 'reel' ? 'reel' : current.type === 'tv' ? 'tv' : 'p'}/${current.shortcode}/embed/captioned/`;
+  const nextSrc = current.embedUrl || `https://www.instagram.com/${current.type === 'reel' ? 'reel' : current.type === 'tv' ? 'tv' : 'p'}/${current.shortcode}/embed/`;
   if (frame.getAttribute('src') !== nextSrc) {
     frame.setAttribute('src', nextSrc);
   }
