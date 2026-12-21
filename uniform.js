@@ -141,6 +141,13 @@ function renderBadgeImg(badge, earnedVal = null, sizeClass = 'w-8 h-8 sm:w-10 sm
 // - Each row is centered above the breast pocket button (odd -> middle badge aligned to button; even -> gap centered).
 // - Wearer's Left Chest: Proficiency (1–8) compacted, Award (9–10) always on its own row above Proficiency.
 // - Wearer's Right Chest: Badges (11–16) compacted into rows of max 4, sitting 1 cm above the name tag.
+function makeRowFromItems(items) {
+  return {
+    itemsBySlot: items,
+    screenItems: [...items].reverse()
+  };
+}
+
 function computeChestLayout(earnedBadges = {}) {
   const getItems = (minSlot, maxSlot) =>
     BADGE_CATALOG
@@ -152,28 +159,32 @@ function computeChestLayout(earnedBadges = {}) {
   const chunkRowsBottomUp = (items, maxPerRow = 4) => {
     const rows = [];
     for (let i = 0; i < items.length; i += maxPerRow) {
-      // Reverse each row for screen display (left-to-right on screen = wearer's right-to-left)
-      // so the lowest slot number sits furthest to the wearer's left (viewer's right).
-      const slice = items.slice(i, i + maxPerRow);
-      rows.push({
-        itemsBySlot: slice,
-        screenItems: [...slice].reverse()
-      });
+      rows.push(makeRowFromItems(items.slice(i, i + maxPerRow)));
     }
-    return rows; // index 0 = bottom row (closest to pocket / name tag)
+    return rows; // index 0 = bottom row
   };
 
+  // Left chest: Proficiency (1-8) compacted, Award (9-10) always on its own top row
   const leftProfRows = chunkRowsBottomUp(getItems(1, 8), 4);
-  const leftAwardRows = chunkRowsBottomUp(getItems(9, 10), 2);
-  const rightRows = chunkRowsBottomUp(getItems(11, 16), 4);
+  const awardItems = getItems(9, 10);
+  const leftAwardRows = awardItems.length > 0 ? [makeRowFromItems(awardItems)] : [];
+
+  // Right chest: Enrichment / PD (11-14) on bottom row, Proficiency (15-16: HFS & TD) always above it
+  const rightEnrichItems = getItems(11, 14);
+  const rightProfItems = getItems(15, 16);
+  const rightRows = [];
+  if (rightEnrichItems.length > 0) rightRows.push(makeRowFromItems(rightEnrichItems));
+  if (rightProfItems.length > 0) rightRows.push(makeRowFromItems(rightProfItems));
 
   return { leftProfRows, leftAwardRows, rightRows };
 }
 
 function buildPositionNote(sideLabel, rowIndex, totalInRow, posFromWearerLeft, isAwardRow) {
-  const rowText = isAwardRow
+  const rowText = sideLabel.includes('Left') && isAwardRow
     ? 'Award row (centered directly above your top Proficiency row)'
-    : `Row ${rowIndex + 1} (counting up from the bottom)`;
+    : sideLabel.includes('Right') && isAwardRow
+      ? 'Upper Proficiency row (#15–16, above Enrichment)'
+      : `Row ${rowIndex + 1} (counting up from the bottom)`;
   const alignText = totalInRow % 2 === 1
     ? (posFromWearerLeft === Math.ceil(totalInRow / 2)
         ? 'Center badge — align directly above the breast pocket button.'
@@ -271,11 +282,12 @@ export function renderUniformPage(container) {
     ...layout.leftAwardRows.slice().reverse().map((r, i) => ({ r, idx: layout.leftAwardRows.length - 1 - i, isAward: true })),
     ...layout.leftProfRows.slice().reverse().map((r, i) => ({ r, idx: layout.leftProfRows.length - 1 - i, isAward: false }))
   ];
-  const rightRowsTopDown = layout.rightRows.slice().reverse().map((r, i) => ({
-    r,
-    idx: layout.rightRows.length - 1 - i,
-    isAward: false
-  }));
+  const hasRightEnrich = layout.rightRows.some(r => r.itemsBySlot.some(it => it.badge.slot >= 11 && it.badge.slot <= 14));
+  const rightRowsTopDown = layout.rightRows.slice().reverse().map((r, i) => {
+    const idx = layout.rightRows.length - 1 - i;
+    const isTopProf = r.itemsBySlot.some(it => it.badge.slot >= 15);
+    return { r, idx, isAward: isTopProf && hasRightEnrich };
+  });
 
   container.innerHTML = `
     <div class="space-y-6">
@@ -473,7 +485,7 @@ export function renderUniformPage(container) {
           </div>
           <div class="bg-slate-50 border border-slate-200 rounded-xl p-3">
             <div class="font-bold text-navy-900">➡️ Right Chest & Sleeves</div>
-            <p class="text-slate-600 mt-0.5">Name tag sits <strong>1 cm above</strong> the pocket flap, followed by a <strong>1 cm gap</strong> before badges (#11–16). Sleeve Unit Formation badges sit <strong>5–7 cm (4 fingers)</strong> below the shoulder seam.</p>
+            <p class="text-slate-600 mt-0.5">Name tag sits <strong>1 cm above</strong> the pocket flap, then a <strong>1 cm gap</strong> before Enrichment (#11–14). HFS & TD (#15–16) stay on their own row above Enrichment. Sleeves: <strong>5–7 cm (4 fingers)</strong>.</p>
           </div>
         </div>
       </section>

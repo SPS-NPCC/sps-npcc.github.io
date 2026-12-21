@@ -294,8 +294,8 @@ export function renderAdminPanel(container) {
             </div>
           ` : ''}
 
-          <!-- Roster Table -->
-          <div class="overflow-x-auto">
+          <!-- Roster Table (Desktop: 1 row with wider action column; Mobile: 2-row stacked cards) -->
+          <div class="hidden md:block overflow-x-auto">
             <table class="w-full text-left text-sm">
               <thead>
                 <tr class="border-b border-slate-200 text-xs uppercase text-slate-500">
@@ -307,7 +307,7 @@ export function renderAdminPanel(container) {
                   <th class="py-2 px-2">Squad</th>
                   <th class="py-2 px-2">Role</th>
                   <th class="py-2 px-2">B'day</th>
-                  <th class="py-2 pl-2 text-right">Action</th>
+                  <th class="py-2 pl-2 text-right min-w-[110px]">Action</th>
                 </tr>
               </thead>
               <tbody class="divide-y divide-slate-100">
@@ -366,6 +366,60 @@ export function renderAdminPanel(container) {
                 }).join('')}
               </tbody>
             </table>
+          </div>
+
+          <!-- Mobile Roster List (2 rows per member, no horizontal scroll) -->
+          <div class="md:hidden divide-y divide-slate-100 border border-slate-200/80 rounded-xl overflow-hidden">
+            ${filtered.length === 0 ? `
+              <div class="py-8 text-center text-xs text-slate-400">No members match this filter.</div>
+            ` : filtered.map(u => {
+              const bdayLabel = formatBirthdayMMDD(u.birthday);
+              const isChecked = selectedEmails.has(u.email);
+              const isSelf = u.email === state.currentUserProfile.email;
+              return `
+                <div class="p-3 space-y-2 ${isChecked ? 'bg-indigo-50/40' : 'bg-white'}">
+                  <!-- Row 1: Checkbox + Name/Alias/Email + Edit/Remove -->
+                  <div class="flex items-start justify-between gap-2">
+                    <div class="flex items-start gap-2.5 min-w-0">
+                      <input type="checkbox" data-sel-email="${escapeHtml(u.email)}" class="row-select-chk mt-0.5 rounded border-slate-300 text-navy-800 cursor-pointer shrink-0" ${isChecked ? 'checked' : ''} />
+                      <div class="min-w-0">
+                        <div class="font-semibold text-navy-900 text-xs flex items-center gap-1.5 flex-wrap">
+                          <span class="truncate">${escapeHtml(u.name)}</span>
+                          ${u.alias ? `<span class="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-800 border border-emerald-200">${escapeHtml(u.alias)}</span>` : ''}
+                          ${u.isAdmin ? '<span class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-amber-100 text-amber-800">Admin</span>' : ''}
+                        </div>
+                        <div class="text-[11px] text-slate-500 truncate">${escapeHtml(u.email)}</div>
+                      </div>
+                    </div>
+                    <div class="flex items-center gap-2 shrink-0">
+                      <button data-edit-email="${escapeHtml(u.email)}" class="edit-user-btn text-xs text-navy-700 hover:underline font-semibold">Edit</button>
+                      ${isSelf
+                        ? '<span class="text-[11px] text-slate-400 italic">You</span>'
+                        : `<button data-remove="${escapeHtml(u.email)}" class="remove-btn text-xs text-red-600 hover:underline font-semibold">Remove</button>`
+                      }
+                    </div>
+                  </div>
+                  <!-- Row 2: Rank + Squad + Role + Birthday -->
+                  <div class="flex flex-wrap items-center gap-1.5 pl-6">
+                    <input
+                      type="text"
+                      list="npcc-rank-list"
+                      value="${escapeHtml(u.rank || '')}"
+                      data-inline-rank="${escapeHtml(u.email)}"
+                      class="inline-rank-input w-28 border border-slate-200 focus:border-navy-700 rounded-md px-2 py-1 text-[11px] font-semibold text-navy-900 bg-white focus:outline-none"
+                    />
+                    <select
+                      data-inline-squad="${escapeHtml(u.email)}"
+                      class="inline-squad-select border border-slate-200 focus:border-navy-700 rounded-md px-1.5 py-1 text-[11px] font-medium text-slate-700 bg-white focus:outline-none"
+                    >
+                      ${SQUAD_LIST.map(sq => `<option value="${sq}" ${(u.level || 'N/A') === sq ? 'selected' : ''}>${sq}</option>`).join('')}
+                    </select>
+                    <span class="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-slate-100 text-navy-800">${escapeHtml(u.role)}</span>
+                    ${bdayLabel ? `<span class="text-[10px] text-slate-500">🎂 ${escapeHtml(bdayLabel)}</span>` : ''}
+                  </div>
+                </div>
+              `;
+            }).join('')}
           </div>
         </div>
       </div>
