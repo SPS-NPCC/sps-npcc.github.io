@@ -69,32 +69,89 @@ function compareTrophyProfiles(a, b) {
     getDisplayName(a).localeCompare(getDisplayName(b));
 }
 
-// Backward-compatible lookup so previously saved legacy badge keys still display seamlessly
-function getEarnedBadgeValue(earnedBadges = {}, badge) {
-  if (!earnedBadges || !badge) return null;
-  if (earnedBadges[badge.id]) return earnedBadges[badge.id];
+// Backward-compatible lookup + progressive tier expansion (highest tier always wins)
+function normalizeEarnedTierList(earnedBadges = {}, badge) {
+  if (!earnedBadges || !badge) return [];
+  const list = Array.isArray(badge.progressive) ? badge.progressive : null;
+  const found = new Set();
+
+  const addUpTo = (val) => {
+    if (!val) return;
+    if (!list) {
+      found.add(String(val));
+      return;
+    }
+    const idx = list.indexOf(val);
+    if (idx >= 0) {
+      for (let i = 0; i <= idx; i++) found.add(list[i]);
+    } else {
+      found.add(String(val));
+    }
+  };
+
+  // Support array/map storage if present
+  const raw = earnedBadges[badge.id];
+  if (Array.isArray(raw)) raw.forEach(addUpTo);
+  else if (raw && typeof raw === 'object') {
+    Object.entries(raw).forEach(([k, v]) => { if (v) addUpTo(k); });
+  } else if (raw) {
+    addUpTo(raw);
+  }
+
+  // Legacy keys backward compatibility
   switch (badge.id) {
     case 'drill_class':
-      return earnedBadges.drill_1st ? '1st Class' : null;
+      if (earnedBadges.drill_1st) addUpTo('1st Class');
+      break;
     case 'road_civil_defence':
-      return earnedBadges.civil_defence ? 'Civil Defence' : (earnedBadges.road_safety ? 'Road Safety' : null);
+      if (earnedBadges.road_safety) addUpTo('Road Safety');
+      if (earnedBadges.civil_defence) addUpTo('Civil Defence');
+      break;
     case 'community_policing':
-      if (earnedBadges.pya) return 'PYA';
-      if (earnedBadges.cybercrime) return 'Cybercrime Prevention';
-      if (earnedBadges.cssp) return 'CSSP';
-      if (earnedBadges.crime_prev) return 'Crime Prevention';
-      return null;
+      if (earnedBadges.crime_prev) addUpTo('Crime Prevention');
+      if (earnedBadges.cssp) addUpTo('CSSP');
+      if (earnedBadges.cybercrime) addUpTo('Cybercrime Prevention');
+      if (earnedBadges.pya) addUpTo('PYA');
+      break;
     case 'campcraft_atc':
-      if (earnedBadges.atc_stc) return 'ATC';
-      if (earnedBadges.campcraft) return 'Campcraft';
-      return null;
+      if (earnedBadges.campcraft) addUpTo('Campcraft');
+      if (earnedBadges.atc_stc) addUpTo('ATC');
+      break;
     case 'cpib_sana':
-      return earnedBadges.sana ? 'SANA' : (earnedBadges.cpib ? 'CPIB' : null);
+      if (earnedBadges.cpib) addUpTo('CPIB');
+      if (earnedBadges.sana) addUpTo('SANA');
+      break;
     case 'hfs':
-      return earnedBadges.sgsecure ? 'Earned' : null;
+      if (earnedBadges.sgsecure) addUpTo('Earned');
+      break;
     default:
-      return null;
+      break;
   }
+
+  if (!list) return Array.from(found);
+  const ordered = list.filter(lvl => found.has(lvl));
+  found.forEach(v => { if (!ordered.includes(v)) ordered.push(v); });
+  return ordered;
+}
+
+function getEarnedBadgeValue(earnedBadges = {}, badge) {
+  const tiers = normalizeEarnedTierList(earnedBadges, badge);
+  if (tiers.length === 0) return null;
+  if (!badge.progressive) return tiers[0];
+  // Always return the highest tier in progressive order
+  for (let i = badge.progressive.length - 1; i >= 0; i--) {
+    const lvl = badge.progressive[i];
+    if (tiers.includes(lvl)) return lvl;
+  }
+  return tiers[tiers.length - 1];
+}
+
+function getEarnedBadgeCountForProfile(earnedBadges = {}) {
+  let total = 0;
+  BADGE_CATALOG.forEach(b => {
+    total += normalizeEarnedTierList(earnedBadges, b).length;
+  });
+  return total;
 }
 
 function getBadgeImageUrl(badge, earnedVal = null) {
@@ -473,7 +530,7 @@ export function renderHomePage(container) {
                   ${filteredProfiles.length === 0 ? `
                     <p class="text-xs text-slate-400 text-center py-6">No cadets match your filter.</p>
                   ` : filteredProfiles.map(p => {
-                    const badgeCount = BADGE_CATALOG.filter(b => !!getEarnedBadgeValue(p.badges, b)).length;
+                    const badgeCount = getEarnedBadgeCountForProfile(p.badges);
                     const trophyCount = (p.trophies || []).length;
                     const isSelected = p.id === activeProfile?.id;
                     const isMe = p.id === myProfileId;
@@ -909,7 +966,7 @@ function renderProfileTrophyCase(p, isCommand, isInstructor, isMe) {
   const tier2Groups = ['Proficiency', 'Enrichment'];
   const trophies = [...(p.trophies || [])].sort((a, b) => (b.awardedAtMs || 0) - (a.awardedAtMs || 0));
 
-  const earnedCount = BADGE_CATALOG.filter(b => !!getEarnedBadgeValue(earnedBadges, b)).length;
+  const earnedCount = getEarnedBadgeCountForProfile(earnedBadges);
 
   return `
     <div class="border border-slate-200 rounded-2xl p-5 bg-slate-50/40 space-y-5">
@@ -924,9 +981,12 @@ function renderProfileTrophyCase(p, isCommand, isInstructor, isMe) {
               ${escapeHtml(formatRankName(p))}
               ${isMe ? `<span class="text-xs font-semibold text-emerald-700 ml-1">(Your Trophy Case)</span>` : ''}
             </h3>
-            <p class="text-xs text-slate-500">${escapeHtml(trophySubLabel(p))} • <strong>${earnedCount}/${BADGE_CATALOG.length}</strong> Badges • <strong>${trophies.length}</strong> Special Trophies</p>
+            <p class="text-xs text-slate-500">${escapeHtml(trophySubLabel(p))} • <strong>${earnedCount}</strong> Badges Earned • <strong>${trophies.length}</strong> Special Trophies</p>
           </div>
         </div>
+        <button type="button" id="view-all-badges-btn" class="text-xs font-semibold bg-navy-900 hover:bg-navy-800 text-gold-400 px-3 py-1.5 rounded-lg transition">
+          View All Badges (${earnedCount})
+        </button>
       </div>
 
       <!-- TIER 1: PINNACLE & PRESTIGE SPOTLIGHT -->
@@ -1419,8 +1479,18 @@ function bindHomeEvents(container, ctx) {
           const prof = trophyProfiles.find(x => x.id === pid);
           const nextBadges = { ...(prof?.badges || {}) };
           checkedBadges.forEach(({ badgeId, badgeVal }) => {
-            if (badgeVal === '__REVOKE__') delete nextBadges[badgeId];
-            else nextBadges[badgeId] = badgeVal;
+            const catBadge = BADGE_CATALOG.find(x => x.id === badgeId);
+            if (badgeVal === '__REVOKE__') {
+              delete nextBadges[badgeId];
+            } else if (catBadge?.progressive) {
+              const prev = getEarnedBadgeValue(nextBadges, catBadge);
+              const prevIdx = prev ? catBadge.progressive.indexOf(prev) : -1;
+              const nextIdx = catBadge.progressive.indexOf(badgeVal);
+              const bestIdx = Math.max(prevIdx, nextIdx);
+              nextBadges[badgeId] = bestIdx >= 0 ? catBadge.progressive[bestIdx] : badgeVal;
+            } else {
+              nextBadges[badgeId] = badgeVal;
+            }
           });
           batch.update(doc(db, 'cadetProfiles', pid), {
             badges: nextBadges,
@@ -1507,6 +1577,38 @@ function bindHomeEvents(container, ctx) {
         updatedAt: serverTimestamp()
       }, { merge: true });
     }
+  });
+
+  // View All Badges breakdown modal (shows every tier earned, not just highest)
+  document.getElementById('view-all-badges-btn')?.addEventListener('click', () => {
+    ensureBadgeModal();
+    const prof = ctx.activeProfile;
+    if (!prof) return;
+    const earned = prof.badges || {};
+    const rows = [];
+    BADGE_CATALOG.forEach(b => {
+      const tiers = normalizeEarnedTierList(earned, b);
+      tiers.forEach(t => {
+        rows.push({ badge: b, tier: t });
+      });
+    });
+    document.getElementById('bm-icon').innerHTML = '🎖️';
+    document.getElementById('bm-title').textContent = `${formatRankName(prof)} — All Badges`;
+    document.getElementById('bm-sub').textContent = `${rows.length} total badges earned (including lower tiers)`;
+    document.getElementById('bm-body').innerHTML = rows.length === 0
+      ? `<p class="text-xs text-slate-400">No badges recorded for this member yet.</p>`
+      : `<div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+          ${rows.map(({ badge, tier }) => `
+            <div class="flex items-center gap-2.5 border border-slate-200 rounded-xl p-2.5 bg-slate-50/60">
+              ${renderBadgeVisual(badge, tier, 'w-9 h-9', 'text-xl')}
+              <div class="min-w-0">
+                <div class="text-xs font-bold text-navy-900 truncate">${escapeHtml(badge.name)}</div>
+                <div class="text-[10px] font-semibold text-emerald-700">${escapeHtml(tier === 'Earned' ? 'Earned' : tier)} • Slot #${badge.slot || '—'}</div>
+              </div>
+            </div>
+          `).join('')}
+        </div>`;
+    document.getElementById('badge-info-modal').classList.remove('hidden');
   });
 
   // Instagram Highlights Carousel
