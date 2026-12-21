@@ -81,10 +81,12 @@ const SDP_TERMS = {
 };
 
 const LEVELS = ['Sec 1', 'Sec 2', 'Sec 3', 'Sec 4'];
-const TRAINING_CATS = [
-  { key: 'cvb', label: 'Courses / Visits / Badgework', short: 'Courses / Visits / Badgework', color: 'border-indigo-200 bg-indigo-50/40' },
-  { key: 'hardSkills', label: 'Hard Skills', short: 'Hard Skills', color: 'border-emerald-200 bg-emerald-50/40' },
-  { key: 'ptMisc', label: 'PT / RT / Misc', short: 'PT / RT / Misc', color: 'border-amber-200 bg-amber-50/40' }
+const MANPOWER_ROLES = [
+  { key: 'TO', label: 'TO' },
+  { key: 'HO', label: 'HO' },
+  { key: 'CI', label: 'CI' },
+  { key: 'CL', label: 'CL' },
+  { key: 'Cadet', label: 'Cadets' }
 ];
 
 // Local UI state
@@ -95,21 +97,38 @@ function getSdpData() {
   return (state.unitHome && typeof state.unitHome.sdp === 'object' && state.unitHome.sdp) ? state.unitHome.sdp : {};
 }
 
-const MANPOWER_ROLES = [
-  { key: 'TO', label: 'TO' },
-  { key: 'HO', label: 'HO' },
-  { key: 'CI', label: 'CI' },
-  { key: 'CL', label: 'CL' },
-  { key: 'Cadet', label: 'Cadets' }
-];
-
 function getWeekEntry(weekId) {
   const all = getSdpData();
   const w = all[weekId] || {};
   return {
     wed: w.wed || { enabled: false, summary: '' },
+    paradeType: w.paradeType === 'muster' ? 'muster' : 'attendance',
     fri: w.fri || {},
     forecast: w.forecast || {}
+  };
+}
+
+function getLevelSlots(levelData = {}) {
+  if (!levelData) return { mode: 'split', slot1: '', slot2: '', full: '' };
+  // Backwards compatibility for legacy { cvb, hardSkills, ptMisc } entries
+  if (levelData.mode === 'full') {
+    return { mode: 'full', slot1: '', slot2: '', full: String(levelData.full || '').trim() };
+  }
+  const hasNewFields = ('slot1' in levelData) || ('slot2' in levelData) || ('full' in levelData);
+  if (hasNewFields) {
+    return {
+      mode: 'split',
+      slot1: String(levelData.slot1 || '').trim(),
+      slot2: String(levelData.slot2 || '').trim(),
+      full: String(levelData.full || '').trim()
+    };
+  }
+  const legacyParts = [levelData.cvb, levelData.hardSkills, levelData.ptMisc].map(v => String(v || '').trim()).filter(Boolean);
+  return {
+    mode: 'split',
+    slot1: legacyParts[0] || '',
+    slot2: legacyParts.slice(1).join(' / ') || '',
+    full: ''
   };
 }
 
@@ -128,11 +147,12 @@ function getForecastSummary(forecast = {}) {
 
 function hasAnyContent(entry) {
   if (entry.wed?.enabled && String(entry.wed?.summary || '').trim()) return true;
+  if (entry.paradeType === 'muster') return true;
   if (getForecastTotal(entry.forecast) > 0) return true;
   for (const lvl of LEVELS) {
-    const d = entry.fri?.[lvl];
-    if (!d) continue;
-    if (String(d.cvb || '').trim() || String(d.hardSkills || '').trim() || String(d.ptMisc || '').trim()) return true;
+    const s = getLevelSlots(entry.fri?.[lvl]);
+    if (s.mode === 'full' && s.full) return true;
+    if (s.slot1 || s.slot2) return true;
   }
   return false;
 }
@@ -172,7 +192,7 @@ export function renderSdpPage(container) {
               <span class="text-gold-400">TO / HO / CI Only</span>
             </div>
             <h2 class="text-2xl font-extrabold tracking-tight">📅 Student Development Plan (SDP)</h2>
-            <p class="text-xs text-slate-300">MOE 2027 Training Breakdown — 10 weeks per term + following school holiday, with compulsory Friday & optional Wednesday slots.</p>
+            <p class="text-xs text-slate-300">MOE 2027 Training Breakdown — Time-slotted Friday schedule (Slot 1, Slot 2, or Full-day 1445–1700), Muster Parade option & optional Wednesdays.</p>
           </div>
           <div class="flex items-center gap-3 text-xs shrink-0">
             <div class="bg-white/10 border border-white/15 rounded-xl px-3.5 py-2 text-center">
@@ -213,7 +233,7 @@ export function renderSdpPage(container) {
       </div>
 
       <p class="text-[11px] text-center text-slate-400">
-        Calendar dates follow the MOE 2027 Secondary School Calendar (published 14 Jul 2026). Manpower & attendance forecasting for each Friday training can be layered onto each week card next.
+        Calendar dates follow the MOE 2027 Secondary School Calendar (published 14 Jul 2026). Standard Friday flow: 1430–1445 Attendance Parade (or 1430–1500 Muster Parade) • 1445–1600 Slot 1 • 1600–1700 Slot 2 • 1715–1730 Debrief.
       </p>
     </div>
   `;
@@ -226,6 +246,7 @@ function renderWeekCard(week, entry, isEditing) {
   const wed = entry.wed || { enabled: false, summary: '' };
   const fri = entry.fri || {};
   const filled = hasAnyContent(entry);
+  const isMuster = entry.paradeType === 'muster';
 
   return `
     <article id="sdp-card-${escapeHtml(week.id)}" class="rounded-2xl shadow-sm border overflow-hidden ${
@@ -240,6 +261,7 @@ function renderWeekCard(week, entry, isEditing) {
             isHol ? 'bg-amber-600 text-white' : 'bg-navy-900 text-gold-400'
           }">${escapeHtml(week.label)}</span>
           <span class="text-xs font-bold text-navy-900">${escapeHtml(week.range)}</span>
+          ${isMuster ? `<span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-purple-100 text-purple-900 border border-purple-200">Muster Parade (1430–1500)</span>` : ''}
           ${week.note ? `<span class="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-white border border-amber-300 text-amber-900">${escapeHtml(week.note)}</span>` : ''}
           ${filled && !isEditing ? `<span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800">Planned</span>` : ''}
         </div>
@@ -252,16 +274,20 @@ function renderWeekCard(week, entry, isEditing) {
       </div>
 
       <div class="p-5 space-y-4">
-        ${isEditing ? renderWeekEditor(week, entry) : renderWeekReadView(week, wed, fri, entry.forecast || {})}
+        ${isEditing ? renderWeekEditor(week, entry) : renderWeekReadView(week, wed, fri, entry.paradeType, entry.forecast || {})}
       </div>
     </article>
   `;
 }
 
-function renderWeekReadView(week, wed, fri, forecast = {}) {
+function renderWeekReadView(week, wed, fri, paradeType = 'attendance', forecast = {}) {
+  const isMuster = paradeType === 'muster';
+  const slot1Label = isMuster ? 'Slot 1 (1500–1600)' : 'Slot 1 (1445–1600)';
+  const fullLabel = isMuster ? 'Full-day (1500–1700)' : 'Full-day (1445–1700)';
   const fcTotal = getForecastTotal(forecast);
   const fcBreakdown = getForecastSummary(forecast);
   const fcNotes = String(forecast.notes || '').trim();
+
   return `
     <!-- Optional / Supplementary Wednesday -->
     <div class="flex flex-wrap items-center justify-between gap-2 rounded-xl border ${
@@ -278,31 +304,52 @@ function renderWeekReadView(week, wed, fri, forecast = {}) {
       <span class="text-[10px] font-semibold text-slate-400">Optional / Supplementary</span>
     </div>
 
-    <!-- Compulsory Friday (Sec 1–4 × 3 Categories) -->
-    <div class="space-y-2">
-      <div class="flex items-center justify-between">
+    <!-- Compulsory Friday (Standard Timeline + Sec 1–4 Time Slots) -->
+    <div class="space-y-2.5">
+      <div class="flex flex-wrap items-center justify-between gap-2">
         <span class="text-[11px] font-extrabold uppercase tracking-wider text-navy-900">
           Compulsory Friday Training (${escapeHtml(week.friDate)})
         </span>
+        <div class="flex flex-wrap items-center gap-1.5 text-[10px] font-semibold">
+          <span class="px-2 py-0.5 rounded ${isMuster ? 'bg-purple-100 text-purple-900 border border-purple-200' : 'bg-slate-100 text-slate-700'}">
+            ${isMuster ? '1430–1500 Muster Parade' : '1430–1445 Attendance Parade'}
+          </span>
+          <span class="px-2 py-0.5 rounded bg-blue-50 text-blue-800 border border-blue-200">${isMuster ? '1500–1600' : '1445–1600'} Slot 1</span>
+          <span class="px-2 py-0.5 rounded bg-indigo-50 text-indigo-800 border border-indigo-200">1600–1700 Slot 2</span>
+          <span class="px-2 py-0.5 rounded bg-slate-100 text-slate-700">1715–1730 Debrief</span>
+        </div>
       </div>
+
       <div class="overflow-x-auto">
         <table class="w-full text-left text-xs border-collapse">
           <thead>
             <tr class="text-[10px] uppercase text-slate-500 border-b border-slate-200">
               <th class="py-2 pr-3 w-20">Level</th>
-              ${TRAINING_CATS.map(c => `<th class="py-2 px-2">${escapeHtml(c.short)}</th>`).join('')}
+              <th class="py-2 px-2 w-1/2">${slot1Label}</th>
+              <th class="py-2 px-2 w-1/2">Slot 2 (1600–1700)</th>
             </tr>
           </thead>
           <tbody class="divide-y divide-slate-100">
             ${LEVELS.map(lvl => {
-              const d = fri[lvl] || {};
+              const s = getLevelSlots(fri[lvl]);
+              if (s.mode === 'full') {
+                return `
+                  <tr>
+                    <td class="py-2.5 pr-3 font-extrabold text-navy-900 whitespace-nowrap">${lvl}</td>
+                    <td colspan="2" class="py-2.5 px-2 align-top">
+                      <div class="flex flex-wrap items-center gap-2 rounded-lg border border-amber-200 bg-amber-50/60 px-2.5 py-1.5">
+                        <span class="text-[10px] font-bold uppercase px-1.5 py-0.5 rounded bg-amber-600 text-white shrink-0">${fullLabel}</span>
+                        <span class="${s.full ? 'font-semibold text-navy-900' : 'text-slate-400 italic'}">${s.full ? escapeHtml(s.full) : '—'}</span>
+                      </div>
+                    </td>
+                  </tr>
+                `;
+              }
               return `
                 <tr>
-                  <td class="py-2 pr-3 font-extrabold text-navy-900 whitespace-nowrap">${lvl}</td>
-                  ${TRAINING_CATS.map(c => {
-                    const val = String(d[c.key] || '').trim();
-                    return `<td class="py-2 px-2 align-top ${val ? 'text-slate-800' : 'text-slate-300 italic'}">${val ? escapeHtml(val) : '—'}</td>`;
-                  }).join('')}
+                  <td class="py-2.5 pr-3 font-extrabold text-navy-900 whitespace-nowrap">${lvl}</td>
+                  <td class="py-2.5 px-2 align-top ${s.slot1 ? 'text-slate-800' : 'text-slate-300 italic'}">${s.slot1 ? escapeHtml(s.slot1) : '—'}</td>
+                  <td class="py-2.5 px-2 align-top ${s.slot2 ? 'text-slate-800' : 'text-slate-300 italic'}">${s.slot2 ? escapeHtml(s.slot2) : '—'}</td>
                 </tr>
               `;
             }).join('')}
@@ -331,17 +378,16 @@ function renderWeekEditor(week, entry) {
   const wed = entry.wed || { enabled: false, summary: '' };
   const fri = entry.fri || {};
   const fc = entry.forecast || {};
+  const isMuster = entry.paradeType === 'muster';
 
   return `
     <form class="sdp-week-form space-y-4" data-week-id="${escapeHtml(week.id)}">
       <!-- Wednesday Editor -->
       <div class="rounded-xl border border-emerald-200 bg-emerald-50/40 p-3.5 space-y-2">
-        <div class="flex flex-wrap items-center justify-between gap-2">
-          <label class="flex items-center gap-2 text-xs font-bold text-emerald-950 cursor-pointer">
-            <input type="checkbox" id="sdp-wed-enabled" class="rounded border-emerald-400 text-emerald-700" ${wed.enabled ? 'checked' : ''} />
-            <span>Enable Optional / Supplementary Wednesday (${escapeHtml(week.wedDate)})</span>
-          </label>
-        </div>
+        <label class="flex items-center gap-2 text-xs font-bold text-emerald-950 cursor-pointer">
+          <input type="checkbox" id="sdp-wed-enabled" class="rounded border-emerald-400 text-emerald-700" ${wed.enabled ? 'checked' : ''} />
+          <span>Enable Optional / Supplementary Wednesday (${escapeHtml(week.wedDate)})</span>
+        </label>
         <input
           type="text"
           id="sdp-wed-summary"
@@ -351,30 +397,69 @@ function renderWeekEditor(week, entry) {
         />
       </div>
 
-      <!-- Friday Editor (Sec 1–4 × 3 Categories) -->
+      <!-- Friday Opening Parade Type -->
+      <div class="rounded-xl border border-purple-200 bg-purple-50/40 p-3.5 flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <div class="text-xs font-extrabold text-navy-900">Opening Parade (${escapeHtml(week.friDate)})</div>
+          <div class="text-[11px] text-slate-600">Standard debrief always follows at 1715–1730.</div>
+        </div>
+        <select id="sdp-parade-type" class="border border-purple-300 rounded-lg px-3 py-1.5 text-xs font-semibold bg-white focus:outline-none focus:border-purple-600">
+          <option value="attendance" ${!isMuster ? 'selected' : ''}>Attendance Parade (1430–1445)</option>
+          <option value="muster" ${isMuster ? 'selected' : ''}>Muster Parade (1430–1500)</option>
+        </select>
+      </div>
+
+      <!-- Friday Editor (Sec 1–4 × Split Slots or Full-day 1445–1700) -->
       <div class="space-y-2.5">
         <div class="text-xs font-extrabold text-navy-900">Compulsory Friday Training (${escapeHtml(week.friDate)})</div>
         <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
           ${LEVELS.map(lvl => {
-            const d = fri[lvl] || {};
+            const s = getLevelSlots(fri[lvl]);
             const slug = lvl.replace(/\s+/g, '');
+            const isFull = s.mode === 'full';
             return `
-              <div class="rounded-xl border border-slate-200 bg-slate-50/60 p-3 space-y-2">
-                <div class="text-xs font-extrabold text-navy-900">${lvl}</div>
-                ${TRAINING_CATS.map(c => `
+              <div class="rounded-xl border border-slate-200 bg-slate-50/60 p-3 space-y-2.5">
+                <div class="flex items-center justify-between gap-2">
+                  <span class="text-xs font-extrabold text-navy-900">${lvl}</span>
+                  <select data-sdp-mode="${lvl}" id="sdp-mode-${slug}" class="sdp-mode-select border border-slate-300 rounded-lg px-2 py-1 text-[11px] font-semibold bg-white focus:outline-none focus:border-navy-700">
+                    <option value="split" ${!isFull ? 'selected' : ''}>Split Slots (1 & 2)</option>
+                    <option value="full" ${isFull ? 'selected' : ''}>Full-day (1445–1700)</option>
+                  </select>
+                </div>
+
+                <div class="sdp-split-wrap space-y-2 ${isFull ? 'hidden' : ''}" data-lvl="${lvl}">
                   <div>
-                    <label class="block text-[10px] font-bold text-slate-600 mb-0.5">${escapeHtml(c.label)}</label>
+                    <label class="block text-[10px] font-bold text-slate-600 mb-0.5">Slot 1 (${isMuster ? '1500–1600' : '1445–1600'})</label>
                     <input
                       type="text"
-                      data-sdp-lvl="${lvl}"
-                      data-sdp-cat="${c.key}"
-                      id="sdp-${slug}-${c.key}"
-                      value="${escapeHtml(d[c.key] || '')}"
-                      placeholder="${c.key === 'cvb' ? 'e.g. Road Safety / Visit / Course' : c.key === 'hardSkills' ? 'e.g. Knots / Tent Pitching / Foot Drills' : 'e.g. 2.4km run / Team bonding / Admin'}"
+                      id="sdp-${slug}-slot1"
+                      value="${escapeHtml(s.slot1)}"
+                      placeholder="e.g. CCA Fair / Civil Defence RPP / CLC Lesson 2"
                       class="w-full border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs bg-white focus:outline-none focus:border-navy-700"
                     />
                   </div>
-                `).join('')}
+                  <div>
+                    <label class="block text-[10px] font-bold text-slate-600 mb-0.5">Slot 2 (1600–1700)</label>
+                    <input
+                      type="text"
+                      id="sdp-${slug}-slot2"
+                      value="${escapeHtml(s.slot2)}"
+                      placeholder="e.g. PT/RT / Drills Refresher / Legacy Project"
+                      class="w-full border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs bg-white focus:outline-none focus:border-navy-700"
+                    />
+                  </div>
+                </div>
+
+                <div class="sdp-full-wrap ${isFull ? '' : 'hidden'}" data-lvl="${lvl}">
+                  <label class="block text-[10px] font-bold text-amber-800 mb-0.5">Full-day Training (${isMuster ? '1500–1700' : '1445–1700'})</label>
+                  <input
+                    type="text"
+                    id="sdp-${slug}-full"
+                    value="${escapeHtml(s.full)}"
+                    placeholder="e.g. Unit Visit / Course / Full-afternoon Workshop"
+                    class="w-full border border-amber-300 rounded-lg px-2.5 py-1.5 text-xs bg-white focus:outline-none focus:border-amber-600"
+                  />
+                </div>
               </div>
             `;
           }).join('')}
@@ -453,6 +538,18 @@ function bindSdpEvents(container, term, sdpAll) {
     });
   });
 
+  // Toggle Split vs Full-day inputs dynamically
+  container.querySelectorAll('.sdp-mode-select').forEach(sel => {
+    sel.addEventListener('change', () => {
+      const lvl = sel.dataset.sdpMode;
+      const isFull = sel.value === 'full';
+      const splitWrap = container.querySelector(`.sdp-split-wrap[data-lvl="${lvl}"]`);
+      const fullWrap = container.querySelector(`.sdp-full-wrap[data-lvl="${lvl}"]`);
+      if (splitWrap) splitWrap.classList.toggle('hidden', isFull);
+      if (fullWrap) fullWrap.classList.toggle('hidden', !isFull);
+    });
+  });
+
   // Save week form
   container.querySelector('.sdp-week-form')?.addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -460,14 +557,18 @@ function bindSdpEvents(container, term, sdpAll) {
     const weekId = form.dataset.weekId;
     const wedEnabled = !!document.getElementById('sdp-wed-enabled')?.checked;
     const wedSummary = String(document.getElementById('sdp-wed-summary')?.value || '').trim();
+    const paradeType = document.getElementById('sdp-parade-type')?.value === 'muster' ? 'muster' : 'attendance';
 
     const fri = {};
     LEVELS.forEach(lvl => {
-      fri[lvl] = {};
-      TRAINING_CATS.forEach(c => {
-        const el = form.querySelector(`input[data-sdp-lvl="${lvl}"][data-sdp-cat="${c.key}"]`);
-        fri[lvl][c.key] = el ? el.value.trim() : '';
-      });
+      const slug = lvl.replace(/\s+/g, '');
+      const mode = document.getElementById(`sdp-mode-${slug}`)?.value === 'full' ? 'full' : 'split';
+      fri[lvl] = {
+        mode,
+        slot1: String(document.getElementById(`sdp-${slug}-slot1`)?.value || '').trim(),
+        slot2: String(document.getElementById(`sdp-${slug}-slot2`)?.value || '').trim(),
+        full: String(document.getElementById(`sdp-${slug}-full`)?.value || '').trim()
+      };
     });
 
     const forecast = {
@@ -482,6 +583,7 @@ function bindSdpEvents(container, term, sdpAll) {
       ...sdpAll,
       [weekId]: {
         wed: { enabled: wedEnabled, summary: wedSummary },
+        paradeType,
         fri,
         forecast,
         updatedBy: formatRankName(state.currentUserProfile),
