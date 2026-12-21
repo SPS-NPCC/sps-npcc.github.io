@@ -225,7 +225,6 @@ function renderWeekCard(week, entry, isEditing) {
   const isHol = !!week.isHoliday;
   const wed = entry.wed || { enabled: false, summary: '' };
   const fri = entry.fri || {};
-  const fc = entry.forecast || {};
   const filled = hasAnyContent(entry);
 
   return `
@@ -331,6 +330,7 @@ function renderWeekReadView(week, wed, fri, forecast = {}) {
 function renderWeekEditor(week, entry) {
   const wed = entry.wed || { enabled: false, summary: '' };
   const fri = entry.fri || {};
+  const fc = entry.forecast || {};
 
   return `
     <form class="sdp-week-form space-y-4" data-week-id="${escapeHtml(week.id)}">
