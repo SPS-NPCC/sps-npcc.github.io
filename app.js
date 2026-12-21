@@ -10,6 +10,7 @@ import { renderHardSkillsHub, renderReflectionBoard } from "./cadet.js";
 import { renderAdminPanel } from "./admin.js";
 import { renderUniformPage } from "./uniform.js";
 import { renderSdpPage } from "./sdp.js";
+import { renderProfilesPage } from "./profiles.js";
 
 let unsubscribes = [];
 
@@ -341,7 +342,7 @@ function startRealtimeListeners() {
     }, onErr('hqActivities'))
   );
 
-  if (isCommand) {
+  if (isCommand || role === 'CI') {
     unsubscribes.push(
       onSnapshot(collection(db, 'attendance'), (snap) => {
         state.allAttendance = snap.docs
@@ -452,6 +453,7 @@ export function renderContent() {
     case 'hardskills': return renderHardSkillsHub(main);
     case 'uniform': return renderUniformPage(main);
     case 'sdp': return renderSdpPage(main);
+    case 'profiles': return renderProfilesPage(main);
     case 'reflections': return renderReflectionBoard(main);
     case 'admin':
       if (state.currentUserProfile?.isAdmin) return renderAdminPanel(main);

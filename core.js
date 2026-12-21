@@ -45,6 +45,7 @@ export const state = {
   awardSubTab: 'trophy', // 'trophy' | 'badge'
   uniformSelectedProfileId: null,
   sdpTerm: 'term1', // 'term1' | 'term2' | 'term3' | 'term4'
+  profileSelectedId: null,
 
   // UI Filters & Sub-views
   skillFilter: 'All',
@@ -76,7 +77,8 @@ const COMMAND_TABS = [
   { id: 'reflections', label: 'Reflections' },
   { id: 'hardskills', label: 'Hard Skills' },
   { id: 'uniform', label: '👔 Uniform' },
-  { id: 'sdp', label: '📅 SDP' }
+  { id: 'sdp', label: '📅 SDP' },
+  { id: 'profiles', label: '👤 Profiles' }
 ];
 
 export const ROLE_TABS = {
@@ -90,7 +92,8 @@ export const ROLE_TABS = {
     { id: 'reflections', label: 'Reflections' },
     { id: 'hardskills', label: 'Hard Skills' },
     { id: 'uniform', label: '👔 Uniform' },
-    { id: 'sdp', label: '📅 SDP' }
+    { id: 'sdp', label: '📅 SDP' },
+    { id: 'profiles', label: '👤 Profiles' }
   ],
   CL: [
     { id: 'home', label: '🏠 Home' },
