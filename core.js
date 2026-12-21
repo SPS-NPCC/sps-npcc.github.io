@@ -28,6 +28,7 @@ export const state = {
   allReflections: [],
   allLessonPlans: [],
   allTrainingNotices: [],
+  allDebriefMinutes: [],
   allTasks: [],
   allHqActivities: [],
   allAttendance: [],
@@ -53,6 +54,7 @@ export const state = {
   lpFilter: 'All',
   utnFilter: 'All',
   linkFilter: 'Pending Vetting',
+  minutesFilter: 'Pending CI Approval',
   vettingSubTab: 'utn',     // 'utn' | 'lp' | 'links'
   vettingArchive: false,
   submissionSubTab: 'utn',  // 'utn' | 'lp'
@@ -433,6 +435,20 @@ export function getPendingActionItemsForRole(roleView, userEmail) {
         filterValue: 'Pending Vetting',
         btnLabel: 'Vet Link →'
       }));
+
+    state.allDebriefMinutes
+      .filter(m => m.status === 'Pending CI Approval')
+      .forEach(m => actions.push({
+        type: 'Debrief Minutes',
+        title: `Approve Minutes: ${m.title}`,
+        meta: `${m.sessionType === 'cl_custom' ? 'CL Debrief (CL+)' : 'Unit Debrief'} • ${m.trainingDate} • By ${m.submittedByName || 'CL'}`,
+        date: m.trainingDate,
+        status: m.status,
+        targetTab: 'vetting',
+        subTab: 'minutes',
+        filterValue: 'Pending CI Approval',
+        btnLabel: 'Review & Approve →'
+      }));
   }
 
   if (roleView === 'HO' || roleView === 'CI') {
@@ -516,6 +532,19 @@ export function getPendingActionItemsForRole(roleView, userEmail) {
         status: 'Rejected',
         targetTab: 'hardskills',
         btnLabel: 'Review in Hub →'
+      }));
+
+    state.allDebriefMinutes
+      .filter(m => m.status === 'Revisions Needed')
+      .forEach(m => actions.push({
+        type: 'Debrief Minutes Revision',
+        title: `Revise Minutes: ${m.title}`,
+        meta: `${m.sessionType === 'cl_custom' ? 'CL Debrief' : 'Unit Debrief'} • ${m.trainingDate} • Revisions requested`,
+        date: m.trainingDate,
+        status: m.status,
+        targetTab: 'submissions',
+        subTab: 'minutes',
+        btnLabel: 'Revise & Resubmit →'
       }));
   }
 

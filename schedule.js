@@ -237,8 +237,54 @@ export function renderScheduleAndHq(container) {
           </div>
         `}
       </section>
+
+      <!-- 3. APPROVED DEBRIEF MINUTES -->
+      <section class="space-y-3">
+        ${(() => {
+          const isCLPlus = ['CL', 'CI', 'HO', 'TO'].includes(state.activeRoleView);
+          const approvedMinutes = (state.allDebriefMinutes || []).filter(m =>
+            m.status === 'Approved' && (m.sessionType !== 'cl_custom' || isCLPlus)
+          );
+          return `
+            <h3 class="text-base font-bold text-navy-900">
+              📝 Approved Debrief Minutes (${approvedMinutes.length})
+            </h3>
+            ${approvedMinutes.length === 0 ? `
+              <div class="bg-white rounded-2xl border border-dashed border-slate-300 p-8 text-center">
+                <p class="text-sm font-semibold text-slate-600">No approved debrief minutes published yet.</p>
+              </div>
+            ` : `
+              <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                ${approvedMinutes.map(m => `
+                  <article class="bg-white rounded-2xl shadow-sm border ${m.sessionType === 'cl_custom' ? 'border-purple-200' : 'border-emerald-200'} p-5 space-y-2.5">
+                    <div class="flex items-center justify-between gap-2 flex-wrap">
+                      <span class="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full ${m.sessionType === 'cl_custom' ? 'bg-purple-100 text-purple-900' : 'bg-emerald-100 text-emerald-800'}">
+                        ${m.sessionType === 'cl_custom' ? '🔒 CL Debrief (CL+)' : 'Unit Debrief'}
+                      </span>
+                      <span class="text-xs font-bold text-navy-700">${escapeHtml(m.trainingDate || '')}</span>
+                    </div>
+                    <h4 class="font-bold text-navy-900 text-base">${escapeHtml(m.title)}</h4>
+                    <p class="text-xs text-slate-700 whitespace-pre-line bg-slate-50 border border-slate-100 rounded-xl p-3">${escapeHtml(m.keyTakeaways || '')}</p>
+                    <div class="flex items-center justify-between gap-2 text-[11px] text-slate-500 pt-1">
+                      <span>Approved by ${escapeHtml(m.approvedBy || 'CI')}</span>
+                      ${m.docUrl ? `<button data-sched-dm="${m.id}" class="sched-dm-btn text-navy-700 font-semibold hover:underline">Open Doc ↗</button>` : ''}
+                    </div>
+                  </article>
+                `).join('')}
+              </div>
+            `}
+          `;
+        })()}
+      </section>
     </div>
   `;
+
+  container.querySelectorAll('.sched-dm-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const m = (state.allDebriefMinutes || []).find(x => x.id === btn.dataset.schedDm);
+      if (m?.docUrl) openPreviewModal(m.title, `Debrief Minutes • ${m.trainingDate}`, m.docUrl);
+    });
+  });
 
   document.getElementById('hq-mine-toggle').addEventListener('click', () => {
     state.hqOnlyMine = !state.hqOnlyMine;

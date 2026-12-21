@@ -205,6 +205,9 @@ export function renderSubmissionsHub(container) {
             <button data-sub="lp" class="sub-toggle px-3.5 py-1.5 rounded-lg text-xs font-bold transition ${
               state.submissionSubTab === 'lp' ? 'bg-navy-900 text-gold-400 shadow-sm' : 'text-slate-600 hover:text-navy-900'
             }">Lesson Plans</button>
+            <button data-sub="minutes" class="sub-toggle px-3.5 py-1.5 rounded-lg text-xs font-bold transition ${
+              state.submissionSubTab === 'minutes' ? 'bg-navy-900 text-gold-400 shadow-sm' : 'text-slate-600 hover:text-navy-900'
+            }">Debrief Minutes</button>
           </div>
           <button id="sub-arch-toggle" class="px-3 py-1.5 rounded-lg text-xs font-semibold border transition ${
             state.submissionArchive ? 'bg-slate-800 text-white border-slate-800' : 'bg-white text-slate-600 border-slate-300 hover:bg-slate-50'
@@ -229,7 +232,8 @@ export function renderSubmissionsHub(container) {
 
   const bodyEl = document.getElementById('submissions-body');
   if (state.submissionSubTab === 'utn') renderSubmitUTN(bodyEl);
-  else renderSubmitLessonPlans(bodyEl);
+  else if (state.submissionSubTab === 'lp') renderSubmitLessonPlans(bodyEl);
+  else renderSubmitDebriefMinutes(bodyEl);
 }
 
 function renderSubmitUTN(container) {
@@ -588,6 +592,7 @@ export function renderVettingHub(container) {
   const pendingUTNs = state.allTrainingNotices.filter(n => !isPastDate(n.trainingDate) && (n.status === 'Pending CI Vetting' || n.status === 'Pending TO Approval')).length;
   const pendingLPs = state.allLessonPlans.filter(l => !isPastDate(l.trainingDate) && l.status === 'Pending').length;
   const pendingLinks = state.allResources.filter(r => r.status === 'Pending Vetting').length;
+  const pendingMinutes = state.allDebriefMinutes.filter(m => !isPastDate(m.trainingDate) && m.status === 'Pending CI Approval').length;
 
   container.innerHTML = `
     <div class="space-y-5">
@@ -613,6 +618,9 @@ export function renderVettingHub(container) {
             <button data-vsub="links" class="vsub-toggle px-3 py-1.5 rounded-lg text-xs font-bold transition ${
               state.vettingSubTab === 'links' ? 'bg-navy-900 text-gold-400 shadow-sm' : 'text-slate-600 hover:text-navy-900'
             }">External Links (${pendingLinks})</button>
+            <button data-vsub="minutes" class="vsub-toggle px-3 py-1.5 rounded-lg text-xs font-bold transition ${
+              state.vettingSubTab === 'minutes' ? 'bg-navy-900 text-gold-400 shadow-sm' : 'text-slate-600 hover:text-navy-900'
+            }">Debrief Minutes (${pendingMinutes})</button>
           </div>
           ${state.vettingSubTab !== 'links' ? `
             <button id="vet-arch-toggle" class="px-3 py-1.5 rounded-lg text-xs font-semibold border transition ${
@@ -643,6 +651,7 @@ export function renderVettingHub(container) {
   const bodyEl = document.getElementById('vetting-body');
   if (state.vettingSubTab === 'utn') renderUTNVetting(bodyEl);
   else if (state.vettingSubTab === 'lp') renderLessonPlanVetting(bodyEl);
+  else if (state.vettingSubTab === 'minutes') renderDebriefMinutesVetting(bodyEl);
   else renderExternalLinksVetting(bodyEl);
 }
 
@@ -1123,6 +1132,242 @@ function renderLessonPlanVetting(container) {
     btn.addEventListener('click', async () => {
       if (await showConfirm('Delete this lesson plan submission?', { title: 'Delete Lesson Plan', confirmText: 'Delete', danger: true })) {
         await deleteDoc(doc(db, 'lessonPlans', btn.dataset.delLp));
+      }
+    });
+  });
+}
+
+
+// ==========================================
+// DEBRIEF MINUTES (CL SUBMIT -> CI VET & APPROVE; NO TO APPROVAL NEEDED)
+// ==========================================
+function renderSubmitDebriefMinutes(container) {
+  const statusBadge = {
+    'Pending CI Approval': 'bg-amber-100 text-amber-800',
+    'Revisions Needed': 'bg-red-100 text-red-700',
+    'Approved': 'bg-emerald-100 text-emerald-800'
+  };
+
+  const list = state.allDebriefMinutes.filter(m =>
+    state.submissionArchive ? isPastDate(m.trainingDate) : !isPastDate(m.trainingDate)
+  );
+
+  container.innerHTML = `
+    <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+      <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-6 h-fit">
+        <h3 class="text-base font-bold text-navy-900">Submit Debrief Minutes</h3>
+        <p class="text-xs text-slate-500 mt-0.5 mb-4">Workflow: <strong>CL Submit → CI Vet & Approve → Published</strong> (no TO approval required).</p>
+        <form id="dm-submit-form" class="space-y-3">
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Session Type</label>
+            <select id="dm-type" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-navy-700">
+              <option value="unit">Unit Debrief (Visible to All after approval)</option>
+              <option value="cl_custom">Custom CL Debrief (CLs & Above Only)</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Debrief Title</label>
+            <input type="text" id="dm-title" required placeholder="e.g. Friday Training #4 Debrief" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-navy-700" />
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Training Date</label>
+            <input type="date" id="dm-date" required class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-navy-700" />
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Key Learning Pointers & Takeaways</label>
+            <textarea id="dm-takeaways" required rows="4" placeholder="Summarise key learning points, reminders, and feedback..." class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-navy-700"></textarea>
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Google Doc Link (Optional)</label>
+            <input type="url" id="dm-url" placeholder="https://docs.google.com/document/d/..." class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-navy-700" />
+          </div>
+          <button type="submit" class="w-full bg-navy-800 hover:bg-navy-700 text-white font-semibold text-sm py-2.5 rounded-lg transition">
+            Submit for CI Approval
+          </button>
+        </form>
+      </div>
+
+      <div class="lg:col-span-2 space-y-4">
+        ${list.length === 0 ? `
+          <div class="bg-white rounded-2xl border border-dashed border-slate-300 p-10 text-center">
+            <p class="text-sm font-semibold text-slate-600">No ${state.submissionArchive ? 'archived' : 'upcoming'} debrief minutes.</p>
+          </div>
+        ` : list.map(m => {
+          const isCLCustom = m.sessionType === 'cl_custom';
+          const canEdit = m.status === 'Revisions Needed' || m.status === 'Pending CI Approval';
+          return `
+            <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-5 space-y-3">
+              <div class="flex flex-wrap items-start justify-between gap-2">
+                <div>
+                  <div class="flex items-center gap-2 flex-wrap">
+                    <span class="text-[11px] font-bold px-2.5 py-0.5 rounded-full ${statusBadge[m.status] || statusBadge['Pending CI Approval']}">${escapeHtml(m.status)}</span>
+                    <span class="text-[10px] font-bold px-2 py-0.5 rounded-full ${isCLCustom ? 'bg-purple-100 text-purple-900' : 'bg-emerald-100 text-emerald-800'}">
+                      ${isCLCustom ? '🔒 CLs & Above Only' : 'Unit Debrief (All)'}
+                    </span>
+                    <span class="text-xs font-semibold text-slate-500">${escapeHtml(m.trainingDate)}</span>
+                  </div>
+                  <h4 class="font-bold text-navy-900 text-base mt-1.5">${escapeHtml(m.title)}</h4>
+                  <p class="text-xs text-slate-500">Submitted by ${escapeHtml(m.submittedByName || 'CL')}</p>
+                </div>
+                ${m.docUrl ? `<button data-dm-preview="${m.id}" class="dm-preview-btn bg-navy-800 hover:bg-navy-700 text-white text-xs font-semibold px-3 py-1.5 rounded-lg">Open Doc</button>` : ''}
+              </div>
+              <p class="text-xs text-slate-700 whitespace-pre-line bg-slate-50 border border-slate-200 rounded-xl p-3">${escapeHtml(m.keyTakeaways || '')}</p>
+              ${m.ciFeedback ? `<p class="text-xs text-amber-900 bg-amber-50 border border-amber-200 rounded-lg p-2.5"><strong>CI Note (${escapeHtml(m.vettedBy || 'CI')}):</strong> ${escapeHtml(m.ciFeedback)}</p>` : ''}
+              ${canEdit ? `
+                <form data-dm-edit="${m.id}" class="dm-edit-form bg-slate-50 border border-slate-200 rounded-xl p-3 space-y-2">
+                  <textarea required rows="3" class="dm-edit-text w-full border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs bg-white">${escapeHtml(m.keyTakeaways || '')}</textarea>
+                  <button type="submit" class="text-xs bg-amber-500 hover:bg-amber-600 text-white font-semibold px-4 py-1.5 rounded-lg">Save & Resubmit for CI Approval</button>
+                </form>
+              ` : ''}
+            </div>
+          `;
+        }).join('')}
+      </div>
+    </div>
+  `;
+
+  document.getElementById('dm-submit-form')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const submitter = formatRankName(state.currentUserProfile);
+    await addDoc(collection(db, 'debriefMinutes'), {
+      sessionType: document.getElementById('dm-type').value,
+      title: document.getElementById('dm-title').value.trim(),
+      trainingDate: document.getElementById('dm-date').value,
+      keyTakeaways: document.getElementById('dm-takeaways').value.trim(),
+      docUrl: document.getElementById('dm-url').value.trim(),
+      status: 'Pending CI Approval',
+      ciFeedback: '',
+      vettedBy: '',
+      approvedBy: '',
+      submittedByEmail: state.currentUserProfile.email,
+      submittedByName: submitter,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp()
+    });
+    e.target.reset();
+  });
+
+  container.querySelectorAll('.dm-preview-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const m = state.allDebriefMinutes.find(x => x.id === btn.dataset.dmPreview);
+      if (m?.docUrl) openPreviewModal(m.title, `Debrief Minutes • ${m.trainingDate}`, m.docUrl);
+    });
+  });
+
+  container.querySelectorAll('.dm-edit-form').forEach(form => {
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      await updateDoc(doc(db, 'debriefMinutes', form.dataset.dmEdit), {
+        keyTakeaways: form.querySelector('.dm-edit-text').value.trim(),
+        status: 'Pending CI Approval',
+        updatedAt: serverTimestamp()
+      });
+    });
+  });
+}
+
+function renderDebriefMinutesVetting(container) {
+  const statusBadge = {
+    'Pending CI Approval': 'bg-amber-100 text-amber-800',
+    'Revisions Needed': 'bg-red-100 text-red-700',
+    'Approved': 'bg-emerald-100 text-emerald-800'
+  };
+
+  const scoped = state.allDebriefMinutes.filter(m =>
+    state.vettingArchive ? isPastDate(m.trainingDate) : !isPastDate(m.trainingDate)
+  );
+  const filtered = scoped.filter(m => state.minutesFilter === 'All' || m.status === state.minutesFilter);
+
+  container.innerHTML = `
+    <div class="space-y-4">
+      <div class="flex gap-1.5 flex-wrap">
+        ${['Pending CI Approval', 'Approved', 'Revisions Needed', 'All'].map(st => `
+          <button data-dmfilter="${st}" class="dmfilter-btn px-3.5 py-1.5 rounded-full text-xs font-semibold transition ${
+            state.minutesFilter === st ? 'bg-navy-900 text-gold-400' : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-50'
+          }">${st}</button>
+        `).join('')}
+      </div>
+
+      ${filtered.length === 0 ? `
+        <div class="bg-white rounded-2xl border border-dashed border-slate-300 p-10 text-center">
+          <p class="text-sm font-semibold text-slate-600">No debrief minutes in "${escapeHtml(state.minutesFilter)}".</p>
+        </div>
+      ` : filtered.map(m => {
+        const isCLCustom = m.sessionType === 'cl_custom';
+        return `
+          <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-6 space-y-4">
+            <div class="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <div class="flex items-center gap-2 flex-wrap">
+                  <span class="text-[11px] font-bold px-2.5 py-0.5 rounded-full ${statusBadge[m.status] || statusBadge['Pending CI Approval']}">${escapeHtml(m.status)}</span>
+                  <span class="text-[10px] font-bold px-2 py-0.5 rounded-full ${isCLCustom ? 'bg-purple-100 text-purple-900' : 'bg-emerald-100 text-emerald-800'}">
+                    ${isCLCustom ? '🔒 CLs & Above Only' : 'Unit Debrief (All)'}
+                  </span>
+                  <span class="text-xs font-semibold text-slate-500">${escapeHtml(m.trainingDate)}</span>
+                </div>
+                <h4 class="font-bold text-navy-900 text-lg mt-1.5">${escapeHtml(m.title)}</h4>
+                <p class="text-xs text-slate-500">Submitted by <strong>${escapeHtml(m.submittedByName || 'CL')}</strong></p>
+              </div>
+              <div class="flex items-center gap-2">
+                ${m.docUrl ? `<button data-dm-vpreview="${m.id}" class="dm-vpreview-btn bg-navy-800 hover:bg-navy-700 text-white text-xs font-semibold px-3.5 py-1.5 rounded-lg">Open Doc</button>` : ''}
+                ${['TO', 'HO', 'CI'].includes(state.activeRoleView) ? `<button data-del-dm="${m.id}" class="del-dm-btn text-xs text-red-500 hover:underline px-2">Delete</button>` : ''}
+              </div>
+            </div>
+
+            <p class="text-xs text-slate-700 whitespace-pre-line bg-slate-50 border border-slate-200 rounded-xl p-3.5">${escapeHtml(m.keyTakeaways || '')}</p>
+
+            <div class="border-t border-slate-100 pt-4 space-y-3">
+              <label class="block text-xs font-semibold text-slate-700">CI Feedback / Note (Visible to CL)</label>
+              <input type="text" id="dm-note-${m.id}" value="${escapeHtml(m.ciFeedback || '')}" placeholder="e.g. Clear pointers — approved for unit archive." class="w-full border border-slate-300 rounded-lg px-3 py-2 text-xs" />
+              <div class="flex flex-wrap gap-2">
+                <button data-dm-id="${m.id}" data-dm-status="Approved" class="dm-vet-btn bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold px-4 py-2 rounded-lg transition">
+                  ✓ Approve & Publish to Schedule
+                </button>
+                <button data-dm-id="${m.id}" data-dm-status="Revisions Needed" class="dm-vet-btn bg-red-600 hover:bg-red-700 text-white text-xs font-semibold px-4 py-2 rounded-lg transition">
+                  ↺ Request Revisions
+                </button>
+              </div>
+            </div>
+          </div>
+        `;
+      }).join('')}
+    </div>
+  `;
+
+  container.querySelectorAll('.dmfilter-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      state.minutesFilter = btn.dataset.dmfilter;
+      renderDebriefMinutesVetting(container);
+    });
+  });
+
+  container.querySelectorAll('.dm-vpreview-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const m = state.allDebriefMinutes.find(x => x.id === btn.dataset.dmVpreview);
+      if (m?.docUrl) openPreviewModal(m.title, `Debrief Minutes • ${m.trainingDate}`, m.docUrl);
+    });
+  });
+
+  container.querySelectorAll('.dm-vet-btn').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      const id = btn.dataset.dmId;
+      const newStatus = btn.dataset.dmStatus;
+      const noteEl = document.getElementById(`dm-note-${id}`);
+      const actor = formatRankName(state.currentUserProfile);
+      await updateDoc(doc(db, 'debriefMinutes', id), {
+        status: newStatus,
+        ciFeedback: noteEl ? noteEl.value.trim() : '',
+        vettedBy: actor,
+        approvedBy: newStatus === 'Approved' ? actor : '',
+        updatedAt: serverTimestamp()
+      });
+    });
+  });
+
+  container.querySelectorAll('.del-dm-btn').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      if (await showConfirm('Delete these debrief minutes?', { title: 'Delete Minutes', confirmText: 'Delete', danger: true })) {
+        await deleteDoc(doc(db, 'debriefMinutes', btn.dataset.delDm));
       }
     });
   });

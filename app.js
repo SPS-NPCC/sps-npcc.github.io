@@ -42,6 +42,7 @@ window.addEventListener('portal-navigate', (e) => {
       if (subTab === 'utn') state.utnFilter = filterValue;
       if (subTab === 'lp') state.lpFilter = filterValue;
       if (subTab === 'links') state.linkFilter = filterValue;
+      if (subTab === 'minutes') state.minutesFilter = filterValue;
     }
   }
   if (tab === 'submissions' && subTab) {
@@ -320,6 +321,16 @@ function startRealtimeListeners() {
       renderNavTabs();
       if (['submissions', 'vetting', 'schedule', 'tasks', 'ops', 'overview'].includes(state.activeTab)) renderContent();
     }, onErr('trainingNotices'))
+  );
+
+  unsubscribes.push(
+    onSnapshot(collection(db, 'debriefMinutes'), (snap) => {
+      state.allDebriefMinutes = snap.docs
+        .map(d => ({ id: d.id, ...d.data() }))
+        .sort((a, b) => (b.trainingDate || '').localeCompare(a.trainingDate || '') || getMillis(b.createdAt) - getMillis(a.createdAt));
+      renderNavTabs();
+      if (['submissions', 'vetting', 'schedule', 'tasks', 'ops', 'overview'].includes(state.activeTab)) renderContent();
+    }, onErr('debriefMinutes'))
   );
 
   unsubscribes.push(
