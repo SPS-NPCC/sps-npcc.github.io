@@ -242,11 +242,19 @@ export function renderHardSkillsHub(container) {
 }
 
 // ==========================================
-// REFLECTION BOARD (ALL POST; TO / HO / CI COMMENT)
+// REFLECTION BOARD (ALL POST; TO / HO / CI COMMENT; PRIVATE TO STAFF OPTION)
 // ==========================================
 export function renderReflectionBoard(container) {
   const canComment = ['TO', 'HO', 'CI'].includes(state.activeRoleView);
   const canModerate = ['TO', 'HO'].includes(state.activeRoleView);
+  const myEmail = (state.currentUserProfile?.email || '').toLowerCase();
+
+  // Private reflections are visible only to TO / HO / CI and the author who posted them
+  const visibleReflections = state.allReflections.filter(post => {
+    if (!post.isPrivate) return true;
+    if (canComment) return true;
+    return (post.authorEmail || '').toLowerCase() === myEmail;
+  });
 
   const replyBadgeColor = (role) => {
     if (role === 'TO') return 'bg-purple-900 text-gold-400';
@@ -268,6 +276,13 @@ export function renderReflectionBoard(container) {
             <label class="block text-xs font-semibold text-slate-700 mb-1">Your Reflection</label>
             <textarea id="ref-body" required rows="4" placeholder="What went well? What do you want to improve next week?" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-navy-700"></textarea>
           </div>
+          <label class="flex items-start gap-2 text-xs text-slate-700 bg-amber-50/70 border border-amber-200 rounded-lg px-3 py-2 cursor-pointer">
+            <input type="checkbox" id="ref-private-toggle" class="mt-0.5 rounded border-amber-400 text-navy-800" />
+            <span>
+              <strong class="text-navy-900">🔒 Private to CIs, HOs & TOs</strong>
+              <span class="block text-[11px] text-slate-500">Only instructors and you will be able to see this post (hidden from peers).</span>
+            </span>
+          </label>
           <button type="submit" class="w-full bg-navy-800 hover:bg-navy-700 text-white font-semibold text-sm py-2.5 rounded-lg transition">
             Post Reflection
           </button>
@@ -276,21 +291,22 @@ export function renderReflectionBoard(container) {
 
       <div class="lg:col-span-2 space-y-4">
         <div class="flex items-center justify-between">
-          <h2 class="text-lg font-bold text-navy-900">Unit Reflection Wall (${state.allReflections.length})</h2>
+          <h2 class="text-lg font-bold text-navy-900">Unit Reflection Wall (${visibleReflections.length})</h2>
           <span class="text-xs text-slate-500">Live updates</span>
         </div>
 
-        ${state.allReflections.length === 0 ? `
+        ${visibleReflections.length === 0 ? `
           <div class="bg-white rounded-2xl border border-dashed border-slate-300 p-10 text-center">
             <p class="text-sm font-semibold text-slate-600">No reflections posted yet.</p>
           </div>
-        ` : state.allReflections.map(post => `
-          <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-5 space-y-3">
+        ` : visibleReflections.map(post => `
+          <div class="bg-white rounded-2xl shadow-sm border ${post.isPrivate ? 'border-amber-300 bg-amber-50/20' : 'border-slate-200'} p-5 space-y-3">
             <div class="flex items-start justify-between gap-2">
               <div>
                 <div class="flex items-center gap-2 flex-wrap">
                   <span class="font-bold text-sm text-navy-900">${escapeHtml(post.authorName)}</span>
                   <span class="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-slate-100 text-slate-600">${escapeHtml(post.authorRole)}</span>
+                  ${post.isPrivate ? `<span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 border border-amber-200">🔒 Private (TO/HO/CI)</span>` : ''}
                   <span class="text-[11px] text-slate-400">${formatDate(post.createdAt)}</span>
                 </div>
                 <h3 class="text-xs font-bold text-navy-700 uppercase tracking-wide mt-1">${escapeHtml(post.topic)}</h3>
@@ -334,12 +350,14 @@ export function renderReflectionBoard(container) {
 
   document.getElementById('reflection-form').addEventListener('submit', async (e) => {
     e.preventDefault();
+    const isPrivate = !!document.getElementById('ref-private-toggle')?.checked;
     await addDoc(collection(db, 'reflections'), {
       topic: document.getElementById('ref-topic').value.trim(),
       body: document.getElementById('ref-body').value.trim(),
       authorEmail: state.currentUserProfile.email,
       authorName: formatRankName(state.currentUserProfile),
       authorRole: state.activeRoleView,
+      isPrivate,
       comments: [],
       createdAt: serverTimestamp()
     });
