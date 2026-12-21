@@ -1025,13 +1025,45 @@ function renderProfileTrophyCase(p, isCommand, isInstructor, isMe) {
 // ==========================================
 // INSTRUCTOR BULK AWARD PANEL (TO / HO / CI)
 // ==========================================
+function renderAwardBadgePickerItem(b) {
+  const imgUrl = getBadgeImageUrl(b, null);
+  const tierHint = b.progressive ? b.progressive.join(' / ') : 'Grant / Revoke';
+  return `
+    <div class="aw-badge-row flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 bg-white border border-slate-200 hover:border-navy-400 rounded-lg px-2.5 py-2 transition" data-badge-id="${escapeHtml(b.id)}">
+      <label class="flex items-center gap-2.5 min-w-0 cursor-pointer flex-1">
+        <input type="checkbox" value="${escapeHtml(b.id)}" class="aw-badge-chk rounded border-slate-300 text-navy-800 shrink-0" />
+        <span class="w-7 h-7 rounded-md bg-slate-50 border border-slate-200 flex items-center justify-center shrink-0 overflow-hidden">
+          ${imgUrl
+            ? `<img src="${escapeHtml(imgUrl)}" alt="${escapeHtml(b.name)}" class="w-6 h-6 object-contain" onerror="this.classList.add('hidden');this.nextElementSibling.classList.remove('hidden');" /><span class="hidden text-sm leading-none">${b.icon}</span>`
+            : `<span class="text-sm leading-none">${b.icon}</span>`
+          }
+        </span>
+        <span class="min-w-0">
+          <span class="block text-xs font-bold text-navy-900 truncate">${escapeHtml(b.name)}</span>
+          <span class="block text-[10px] text-slate-400 truncate">Slot #${b.slot || '—'} • ${escapeHtml(tierHint)}</span>
+        </span>
+      </label>
+      <select data-badge-tier-for="${escapeHtml(b.id)}" class="aw-badge-tier border border-slate-300 rounded-md px-2 py-1 text-[11px] font-semibold bg-slate-50 text-navy-900 shrink-0 focus:outline-none focus:border-navy-700">
+        ${b.progressive
+          ? b.progressive.map(lvl => `<option value="${escapeHtml(lvl)}">✓ ${escapeHtml(lvl)}</option>`).join('') + `<option value="__REVOKE__">✕ Revoke</option>`
+          : `<option value="Earned">✓ Grant</option><option value="__REVOKE__">✕ Revoke</option>`
+        }
+      </select>
+    </div>
+  `;
+}
+
 function renderInstructorAwardPanel(trophyProfiles, isCommand) {
   const awardableProfiles = isCommand ? trophyProfiles : trophyProfiles.filter(p => p.role !== 'CI');
   const quickSquads = isCommand ? ['CI', 'Sec 1', 'Sec 2', 'Sec 3', 'Sec 4'] : ['Sec 1', 'Sec 2', 'Sec 3', 'Sec 4'];
+  const tier1Badges = BADGE_CATALOG.filter(b => b.tier === 1).sort((a, b) => (a.slot || 99) - (b.slot || 99));
+  const profBadges = BADGE_CATALOG.filter(b => b.group === 'Proficiency').sort((a, b) => (a.slot || 99) - (b.slot || 99));
+  const enrichBadges = BADGE_CATALOG.filter(b => b.group === 'Enrichment').sort((a, b) => (a.slot || 99) - (b.slot || 99));
+
   return `
     <details id="award-panel-details" ${awardPanelOpen ? 'open' : ''} class="bg-slate-50 border border-slate-200 rounded-xl overflow-hidden">
       <summary class="px-4 py-3 cursor-pointer font-bold text-xs text-navy-900 flex items-center justify-between hover:bg-slate-100">
-        <span>🏅 Award Uniform Badge or Custom Trophy (Bulk / Individual)</span>
+        <span>🏅 Award Uniform Badge(s) or Custom Trophy (Bulk / Individual)</span>
         <span class="text-[10px] font-semibold text-slate-500">TO / HO / CI</span>
       </summary>
       <div class="px-4 pb-4 pt-3 border-t border-slate-200 space-y-4">
@@ -1068,27 +1100,38 @@ function renderInstructorAwardPanel(trophyProfiles, isCommand) {
               <input type="text" id="aw-citation" placeholder="e.g. Fastest 2.4km run during Dec Camp!" class="w-full border border-slate-300 rounded-lg px-3 py-1.5 text-xs bg-white" />
             </div>
           ` : `
-            <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-              <div class="sm:col-span-2">
-                <label class="block text-[11px] font-semibold text-slate-700 mb-1">Select Uniform Badge</label>
-                <select id="aw-badge-id" class="w-full border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs bg-white">
-                  <optgroup label="Tier 1 — Award Badges">
-                    ${BADGE_CATALOG.filter(b => b.tier === 1).map(b => `<option value="${b.id}">${b.icon} ${escapeHtml(b.name)}</option>`).join('')}
-                  </optgroup>
-                  <optgroup label="Tier 2 — Proficiency">
-                    ${BADGE_CATALOG.filter(b => b.group === 'Proficiency').map(b => `<option value="${b.id}">${b.icon} ${escapeHtml(b.name)}${b.progressive ? ` (${b.progressive.join(' / ')})` : ''}</option>`).join('')}
-                  </optgroup>
-                  <optgroup label="Tier 2 — Enrichment">
-                    ${BADGE_CATALOG.filter(b => b.group === 'Enrichment').map(b => `<option value="${b.id}">${b.icon} ${escapeHtml(b.name)}${b.progressive ? ` (${b.progressive.join(' / ')})` : ''}</option>`).join('')}
-                  </optgroup>
-                </select>
+            <div class="space-y-2.5">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <label class="text-[11px] font-bold text-slate-700">Select Uniform Badge(s) & Tier / Action</label>
+                  <span id="aw-badge-count" class="ml-2 text-[10px] font-bold px-2 py-0.5 rounded-full bg-navy-900 text-gold-400">0 selected</span>
+                </div>
+                <div class="flex flex-wrap items-center gap-1.5">
+                  <button type="button" data-bpreset="sec1_set" class="aw-bpreset-btn text-[10px] font-semibold bg-white hover:bg-emerald-50 border border-slate-300 px-2 py-0.5 rounded transition">+ Sec 1 Starter</button>
+                  <button type="button" data-bpreset="sec2_set" class="aw-bpreset-btn text-[10px] font-semibold bg-white hover:bg-emerald-50 border border-slate-300 px-2 py-0.5 rounded transition">+ Sec 2 Set</button>
+                  <button type="button" id="aw-badge-clear" class="text-[10px] text-slate-500 hover:underline ml-1">Clear Badges</button>
+                </div>
               </div>
-              <div id="aw-level-wrap">
-                <label class="block text-[11px] font-semibold text-slate-700 mb-1">Action / Tier</label>
-                <select id="aw-badge-val" class="w-full border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs bg-white">
-                  <option value="Earned">✓ Grant Badge</option>
-                  <option value="__REVOKE__">✕ Revoke Badge</option>
-                </select>
+
+              <div class="bg-white border border-slate-200 rounded-xl p-3 max-h-64 overflow-y-auto space-y-3">
+                <div class="space-y-1.5">
+                  <div class="text-[10px] font-extrabold uppercase tracking-wider text-amber-800">Tier 1 — Award Badges</div>
+                  <div class="grid grid-cols-1 md:grid-cols-2 gap-1.5">
+                    ${tier1Badges.map(renderAwardBadgePickerItem).join('')}
+                  </div>
+                </div>
+                <div class="space-y-1.5">
+                  <div class="text-[10px] font-extrabold uppercase tracking-wider text-navy-800">Tier 2 — Proficiency</div>
+                  <div class="grid grid-cols-1 md:grid-cols-2 gap-1.5">
+                    ${profBadges.map(renderAwardBadgePickerItem).join('')}
+                  </div>
+                </div>
+                <div class="space-y-1.5">
+                  <div class="text-[10px] font-extrabold uppercase tracking-wider text-emerald-800">Tier 2 — Enrichment</div>
+                  <div class="grid grid-cols-1 md:grid-cols-2 gap-1.5">
+                    ${enrichBadges.map(renderAwardBadgePickerItem).join('')}
+                  </div>
+                </div>
               </div>
             </div>
           `}
@@ -1117,7 +1160,7 @@ function renderInstructorAwardPanel(trophyProfiles, isCommand) {
           </div>
 
           <button type="submit" class="bg-navy-800 hover:bg-navy-700 text-white text-xs font-bold px-5 py-2 rounded-lg transition">
-            ${state.awardSubTab === 'trophy' ? '🏆 Award Custom Trophy' : '🎖️ Apply Badge Update'}
+            ${state.awardSubTab === 'trophy' ? '🏆 Award Custom Trophy' : '🎖️ Apply Badge Update(s)'}
           </button>
         </form>
       </div>
@@ -1252,23 +1295,64 @@ function bindHomeEvents(container, ctx) {
       });
     });
 
-    // Dynamic progressive tier dropdown when selecting a Uniform Badge
-    const badgeSel = document.getElementById('aw-badge-id');
-    const valSel = document.getElementById('aw-badge-val');
-    function syncBadgeTierOptions() {
-      if (!badgeSel || !valSel) return;
-      const b = BADGE_CATALOG.find(x => x.id === badgeSel.value);
-      if (b?.progressive) {
-        valSel.innerHTML = b.progressive.map(lvl => `<option value="${escapeHtml(lvl)}">✓ Grant: ${escapeHtml(lvl)}</option>`).join('') +
-          `<option value="__REVOKE__">✕ Revoke Badge</option>`;
-      } else {
-        valSel.innerHTML = `<option value="Earned">✓ Grant Badge</option><option value="__REVOKE__">✕ Revoke Badge</option>`;
+    // Multi-badge selection counter, row highlight & quick presets
+    const badgeCountEl = document.getElementById('aw-badge-count');
+    function refreshBadgePickerUI() {
+      const chks = Array.from(container.querySelectorAll('.aw-badge-chk'));
+      const selectedCount = chks.filter(c => c.checked).length;
+      if (badgeCountEl) badgeCountEl.textContent = `${selectedCount} selected`;
+      chks.forEach(c => {
+        const row = c.closest('.aw-badge-row');
+        if (!row) return;
+        row.classList.toggle('border-navy-700', c.checked);
+        row.classList.toggle('bg-indigo-50/40', c.checked);
+        row.classList.toggle('border-slate-200', !c.checked);
+        row.classList.toggle('bg-white', !c.checked);
+      });
+    }
+    refreshBadgePickerUI();
+
+    container.querySelectorAll('.aw-badge-chk').forEach(chk => {
+      chk.addEventListener('change', refreshBadgePickerUI);
+    });
+
+    document.getElementById('aw-badge-clear')?.addEventListener('click', () => {
+      container.querySelectorAll('.aw-badge-chk').forEach(c => { c.checked = false; });
+      refreshBadgePickerUI();
+    });
+
+    const BADGE_PRESETS = {
+      sec1_set: {
+        drill_class: '3rd Class',
+        law_enforcement: 'Police Procedures',
+        road_civil_defence: 'Road Safety',
+        community_policing: 'Crime Prevention',
+        campcraft_atc: 'Campcraft',
+        total_defence: 'Bronze'
+      },
+      sec2_set: {
+        drill_class: '2nd Class',
+        law_enforcement: 'Basic Law',
+        road_civil_defence: 'Civil Defence',
+        community_policing: 'CSSP',
+        campcraft_atc: 'ATC',
+        cpib_sana: 'SANA',
+        total_defence: 'Silver'
       }
-    }
-    if (badgeSel) {
-      syncBadgeTierOptions();
-      badgeSel.addEventListener('change', syncBadgeTierOptions);
-    }
+    };
+    container.querySelectorAll('.aw-bpreset-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const preset = BADGE_PRESETS[btn.dataset.bpreset];
+        if (!preset) return;
+        Object.entries(preset).forEach(([badgeId, tierVal]) => {
+          const chk = container.querySelector(`.aw-badge-chk[value="${badgeId}"]`);
+          const sel = container.querySelector(`.aw-badge-tier[data-badge-tier-for="${badgeId}"]`);
+          if (chk) chk.checked = true;
+          if (sel && Array.from(sel.options).some(o => o.value === tierVal)) sel.value = tierVal;
+        });
+        refreshBadgePickerUI();
+      });
+    });
 
     // Whole-squad quick select
     container.querySelectorAll('.pick-sq-btn').forEach(btn => {
@@ -1322,13 +1406,22 @@ function bindHomeEvents(container, ctx) {
         document.getElementById('aw-icon').value = '🏆';
         state.homeSelectedProfileId = recipientIds[0];
       } else {
-        const badgeId = document.getElementById('aw-badge-id').value;
-        const badgeVal = document.getElementById('aw-badge-val').value;
+        const checkedBadges = Array.from(container.querySelectorAll('.aw-badge-chk:checked')).map(c => {
+          const badgeId = c.value;
+          const sel = container.querySelector(`.aw-badge-tier[data-badge-tier-for="${badgeId}"]`);
+          return { badgeId, badgeVal: sel ? sel.value : 'Earned' };
+        });
+        if (checkedBadges.length === 0) {
+          await showAlert('Select at least one uniform badge to grant or revoke.', { title: 'No Badges Selected' });
+          return;
+        }
         recipientIds.forEach(pid => {
           const prof = trophyProfiles.find(x => x.id === pid);
           const nextBadges = { ...(prof?.badges || {}) };
-          if (badgeVal === '__REVOKE__') delete nextBadges[badgeId];
-          else nextBadges[badgeId] = badgeVal;
+          checkedBadges.forEach(({ badgeId, badgeVal }) => {
+            if (badgeVal === '__REVOKE__') delete nextBadges[badgeId];
+            else nextBadges[badgeId] = badgeVal;
+          });
           batch.update(doc(db, 'cadetProfiles', pid), {
             badges: nextBadges,
             updatedAt: serverTimestamp()
