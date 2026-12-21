@@ -1,6 +1,8 @@
 import { doc, setDoc, addDoc, updateDoc, deleteDoc, collection, serverTimestamp } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
 import { db, state, escapeHtml, formatSGD, downloadCSV, todayISO, renderCountdownBadge, getPendingActionItemsForRole, getOversightItemsForCommand, isTaskAssignedToUser, navigateTo, showConfirm, showAlert, showPrompt, formatRankName } from "./core.js";
 
+let editingTaskId = null;
+
 // ==========================================
 // COMBINED ADMIN & OPS HUB (TO / HO)
 // ==========================================
@@ -708,8 +710,52 @@ export function renderTaskManager(container) {
               <p class="text-sm font-semibold text-slate-600">No assigned tasks in this view.</p>
             </div>
           ` : visibleTasks.map(t => {
-            const canDelete = isCommand || (state.activeRoleView === 'CI' && t.createdByEmail === state.currentUserProfile?.email);
-            const isDelegatedByMe = state.activeRoleView === 'CI' && t.createdByEmail === state.currentUserProfile?.email && !isTaskAssignedToUser(t, state.activeRoleView, state.currentUserProfile);
+            const myEmail = (state.currentUserProfile?.email || '').toLowerCase();
+            const myFormatted = formatRankName(state.currentUserProfile);
+            const isCreator = !!(
+              (t.createdByEmail && t.createdByEmail.toLowerCase() === myEmail) ||
+              (!t.createdByEmail && t.createdBy && myFormatted && t.createdBy === myFormatted)
+            );
+            const canEditTask = isCommand || isCreator;
+            const canDelete = isCommand || isCreator;
+            const isDelegatedByMe = isCreator && !isTaskAssignedToUser(t, state.activeRoleView, state.currentUserProfile);
+            const isEditing = editingTaskId === t.id;
+
+            if (isEditing) {
+              return `
+                <form data-edit-task-id="${escapeHtml(t.id)}" class="edit-task-form bg-white rounded-2xl shadow-sm border-2 border-navy-700 p-5 space-y-3">
+                  <div class="flex items-center justify-between gap-2">
+                    <h4 class="text-sm font-bold text-navy-900">Edit Task</h4>
+                    <button type="button" class="cancel-edit-task-btn text-xs text-slate-500 hover:underline">Cancel</button>
+                  </div>
+                  <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div class="sm:col-span-2">
+                      <label class="block text-[11px] font-semibold text-slate-700 mb-1">Task Title</label>
+                      <input type="text" name="title" required value="${escapeHtml(t.title || '')}" class="w-full border border-slate-300 rounded-lg px-3 py-1.5 text-sm focus:outline-none focus:border-navy-700" />
+                    </div>
+                    <div>
+                      <label class="block text-[11px] font-semibold text-slate-700 mb-1">Due Date</label>
+                      <input type="date" name="dueDate" required value="${escapeHtml(t.dueDate || '')}" class="w-full border border-slate-300 rounded-lg px-3 py-1.5 text-sm focus:outline-none focus:border-navy-700" />
+                    </div>
+                    <div>
+                      <label class="block text-[11px] font-semibold text-slate-700 mb-1">Priority</label>
+                      <select name="priority" class="w-full border border-slate-300 rounded-lg px-3 py-1.5 text-sm focus:outline-none focus:border-navy-700">
+                        ${['Low', 'Normal', 'High'].map(p => `<option value="${p}" ${(t.priority || 'Normal') === p ? 'selected' : ''}>${p}</option>`).join('')}
+                      </select>
+                    </div>
+                    <div class="sm:col-span-2">
+                      <label class="block text-[11px] font-semibold text-slate-700 mb-1">Details / Instructions</label>
+                      <textarea name="description" rows="3" class="w-full border border-slate-300 rounded-lg px-3 py-1.5 text-sm focus:outline-none focus:border-navy-700">${escapeHtml(t.description || '')}</textarea>
+                    </div>
+                  </div>
+                  <div class="flex items-center gap-2 pt-1">
+                    <button type="submit" class="bg-navy-800 hover:bg-navy-700 text-white text-xs font-bold px-4 py-2 rounded-lg transition">Save Changes</button>
+                    <button type="button" class="cancel-edit-task-btn text-xs text-slate-500 hover:underline">Cancel</button>
+                  </div>
+                </form>
+              `;
+            }
+
             return `
               <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div class="space-y-1.5">
@@ -736,6 +782,7 @@ export function renderTaskManager(container) {
                     <option value="In Progress" ${t.status === 'In Progress' ? 'selected' : ''}>In Progress</option>
                     <option value="Done" ${t.status === 'Done' ? 'selected' : ''}>Done</option>
                   </select>
+                  ${canEditTask ? `<button type="button" data-edit-task="${t.id}" class="edit-task-btn text-xs text-navy-700 hover:underline font-semibold px-1.5">Edit</button>` : ''}
                   ${canDelete ? `<button data-del-task="${t.id}" class="del-task-btn text-xs text-red-500 hover:underline px-2">Delete</button>` : ''}
                 </div>
               </div>
@@ -788,6 +835,37 @@ export function renderTaskManager(container) {
       taskForm.reset();
     });
   }
+
+  container.querySelectorAll('.edit-task-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      editingTaskId = btn.dataset.editTask;
+      renderTaskManager(container);
+    });
+  });
+
+  container.querySelectorAll('.cancel-edit-task-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      editingTaskId = null;
+      renderTaskManager(container);
+    });
+  });
+
+  container.querySelectorAll('.edit-task-form').forEach(form => {
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const taskId = form.dataset.editTaskId;
+      const fd = new FormData(form);
+      await updateDoc(doc(db, 'tasks', taskId), {
+        title: String(fd.get('title') || '').trim(),
+        dueDate: String(fd.get('dueDate') || '').trim(),
+        priority: String(fd.get('priority') || 'Normal'),
+        description: String(fd.get('description') || '').trim(),
+        updatedBy: formatRankName(state.currentUserProfile),
+        updatedAt: serverTimestamp()
+      });
+      editingTaskId = null;
+    });
+  });
 
   container.querySelectorAll('.task-status-select').forEach(sel => {
     sel.addEventListener('change', async (e) => {
