@@ -9,6 +9,7 @@ import { renderOpsHub, renderTaskManager } from "./ops.js";
 import { renderHardSkillsHub, renderReflectionBoard } from "./cadet.js";
 import { renderAdminPanel } from "./admin.js";
 import { renderUniformPage } from "./uniform.js";
+import { renderSdpPage } from "./sdp.js";
 
 let unsubscribes = [];
 
@@ -450,6 +451,7 @@ export function renderContent() {
     case 'tasks': return renderTaskManager(main);
     case 'hardskills': return renderHardSkillsHub(main);
     case 'uniform': return renderUniformPage(main);
+    case 'sdp': return renderSdpPage(main);
     case 'reflections': return renderReflectionBoard(main);
     case 'admin':
       if (state.currentUserProfile?.isAdmin) return renderAdminPanel(main);
