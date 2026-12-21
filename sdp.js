@@ -95,17 +95,40 @@ function getSdpData() {
   return (state.unitHome && typeof state.unitHome.sdp === 'object' && state.unitHome.sdp) ? state.unitHome.sdp : {};
 }
 
+const MANPOWER_ROLES = [
+  { key: 'TO', label: 'TO' },
+  { key: 'HO', label: 'HO' },
+  { key: 'CI', label: 'CI' },
+  { key: 'CL', label: 'CL' },
+  { key: 'Cadet', label: 'Cadets' }
+];
+
 function getWeekEntry(weekId) {
   const all = getSdpData();
   const w = all[weekId] || {};
   return {
     wed: w.wed || { enabled: false, summary: '' },
-    fri: w.fri || {}
+    fri: w.fri || {},
+    forecast: w.forecast || {}
   };
+}
+
+function getForecastTotal(forecast = {}) {
+  return MANPOWER_ROLES.reduce((sum, r) => sum + (Number(forecast[r.key]) || 0), 0);
+}
+
+function getForecastSummary(forecast = {}) {
+  const total = getForecastTotal(forecast);
+  if (total <= 0) return '';
+  return MANPOWER_ROLES
+    .filter(r => (Number(forecast[r.key]) || 0) > 0)
+    .map(r => `${r.label}: ${Number(forecast[r.key])}`)
+    .join(' • ');
 }
 
 function hasAnyContent(entry) {
   if (entry.wed?.enabled && String(entry.wed?.summary || '').trim()) return true;
+  if (getForecastTotal(entry.forecast) > 0) return true;
   for (const lvl of LEVELS) {
     const d = entry.fri?.[lvl];
     if (!d) continue;
@@ -202,6 +225,7 @@ function renderWeekCard(week, entry, isEditing) {
   const isHol = !!week.isHoliday;
   const wed = entry.wed || { enabled: false, summary: '' };
   const fri = entry.fri || {};
+  const fc = entry.forecast || {};
   const filled = hasAnyContent(entry);
 
   return `
@@ -229,13 +253,16 @@ function renderWeekCard(week, entry, isEditing) {
       </div>
 
       <div class="p-5 space-y-4">
-        ${isEditing ? renderWeekEditor(week, entry) : renderWeekReadView(week, wed, fri)}
+        ${isEditing ? renderWeekEditor(week, entry) : renderWeekReadView(week, wed, fri, entry.forecast || {})}
       </div>
     </article>
   `;
 }
 
-function renderWeekReadView(week, wed, fri) {
+function renderWeekReadView(week, wed, fri, forecast = {}) {
+  const fcTotal = getForecastTotal(forecast);
+  const fcBreakdown = getForecastSummary(forecast);
+  const fcNotes = String(forecast.notes || '').trim();
   return `
     <!-- Optional / Supplementary Wednesday -->
     <div class="flex flex-wrap items-center justify-between gap-2 rounded-xl border ${
@@ -283,6 +310,20 @@ function renderWeekReadView(week, wed, fri) {
           </tbody>
         </table>
       </div>
+    </div>
+
+    <!-- Friday Manpower / Attendance Forecast -->
+    <div class="rounded-xl border ${fcTotal > 0 || fcNotes ? 'border-blue-200 bg-blue-50/40' : 'border-dashed border-slate-200 bg-slate-50/50'} px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2">
+      <div class="flex flex-wrap items-center gap-2 min-w-0">
+        <span class="text-[10px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded ${fcTotal > 0 ? 'bg-navy-900 text-gold-400' : 'bg-slate-200 text-slate-600'}">
+          Manpower Forecast
+        </span>
+        ${fcTotal > 0 ? `
+          <span class="text-xs font-extrabold text-navy-900">Total: ${fcTotal}</span>
+          <span class="text-[11px] text-slate-600">${escapeHtml(fcBreakdown)}</span>
+        ` : `<span class="text-xs text-slate-400 italic">No attendance forecast entered yet</span>`}
+      </div>
+      ${fcNotes ? `<span class="text-[11px] text-blue-900 font-medium">${escapeHtml(fcNotes)}</span>` : ''}
     </div>
   `;
 }
@@ -337,6 +378,40 @@ function renderWeekEditor(week, entry) {
               </div>
             `;
           }).join('')}
+        </div>
+      </div>
+
+      <!-- Friday Manpower / Attendance Forecast Editor -->
+      <div class="rounded-xl border border-blue-200 bg-blue-50/40 p-3.5 space-y-2.5">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="text-xs font-extrabold text-navy-900">Friday Manpower / Attendance Forecast</div>
+          <span class="text-[11px] text-slate-500">Expected headcount for ${escapeHtml(week.friDate)}</span>
+        </div>
+        <div class="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
+          ${MANPOWER_ROLES.map(r => `
+            <div>
+              <label class="block text-[10px] font-bold text-slate-600 mb-0.5">${escapeHtml(r.label)}</label>
+              <input
+                type="number"
+                min="0"
+                step="1"
+                id="sdp-fc-${r.key}"
+                value="${fc[r.key] !== undefined && fc[r.key] !== '' ? escapeHtml(String(fc[r.key])) : ''}"
+                placeholder="0"
+                class="w-full border border-blue-200 rounded-lg px-2.5 py-1.5 text-xs bg-white focus:outline-none focus:border-navy-700"
+              />
+            </div>
+          `).join('')}
+        </div>
+        <div>
+          <label class="block text-[10px] font-bold text-slate-600 mb-0.5">Attendance Notes (Optional)</label>
+          <input
+            type="text"
+            id="sdp-fc-notes"
+            value="${escapeHtml(fc.notes || '')}"
+            placeholder="e.g. Sec 3 away for camp / 2 CIs on exam leave"
+            class="w-full border border-blue-200 rounded-lg px-2.5 py-1.5 text-xs bg-white focus:outline-none focus:border-navy-700"
+          />
         </div>
       </div>
 
@@ -395,11 +470,20 @@ function bindSdpEvents(container, term, sdpAll) {
       });
     });
 
+    const forecast = {
+      notes: String(document.getElementById('sdp-fc-notes')?.value || '').trim()
+    };
+    MANPOWER_ROLES.forEach(r => {
+      const raw = document.getElementById(`sdp-fc-${r.key}`)?.value;
+      forecast[r.key] = (raw === '' || raw === undefined || raw === null) ? 0 : Math.max(0, parseInt(raw, 10) || 0);
+    });
+
     const nextSdp = {
       ...sdpAll,
       [weekId]: {
         wed: { enabled: wedEnabled, summary: wedSummary },
         fri,
+        forecast,
         updatedBy: formatRankName(state.currentUserProfile),
         updatedAtMs: Date.now()
       }
