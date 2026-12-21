@@ -299,8 +299,18 @@ function startRealtimeListeners() {
   unsubscribes.push(
     onSnapshot(query(collection(db, 'reflections'), orderBy('createdAt', 'desc')), (snap) => {
       state.allReflections = snap.docs.map(d => ({ id: d.id, ...d.data() }));
-      if (['reflections', 'overview'].includes(state.activeTab)) renderContent();
+      if (['reflections', 'tasks', 'overview'].includes(state.activeTab)) renderContent();
     }, onErr('reflections'))
+  );
+
+  unsubscribes.push(
+    onSnapshot(collection(db, 'reflectionPrompts'), (snap) => {
+      state.allReflectionPrompts = snap.docs
+        .map(d => ({ id: d.id, ...d.data() }))
+        .sort((a, b) => (a.dueDate || '9999-12-31').localeCompare(b.dueDate || '9999-12-31'));
+      renderNavTabs();
+      if (['reflections', 'tasks', 'overview'].includes(state.activeTab)) renderContent();
+    }, onErr('reflectionPrompts'))
   );
 
   unsubscribes.push(

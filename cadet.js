@@ -242,12 +242,18 @@ export function renderHardSkillsHub(container) {
 }
 
 // ==========================================
-// REFLECTION BOARD (ALL POST; TO / HO / CI COMMENT; PRIVATE TO STAFF OPTION)
+// REFLECTION BOARD (DUAL-MODE: END-OF-TERM PROMPTS + PRIVATE/PUBLIC JOURNALS)
 // ==========================================
 export function renderReflectionBoard(container) {
-  const canComment = ['TO', 'HO', 'CI'].includes(state.activeRoleView);
-  const canModerate = ['TO', 'HO'].includes(state.activeRoleView);
+  const role = state.activeRoleView;
+  const canComment = ['TO', 'HO', 'CI'].includes(role);
+  const canModerate = ['TO', 'HO'].includes(role);
   const myEmail = (state.currentUserProfile?.email || '').toLowerCase();
+  const prompts = Array.isArray(state.allReflectionPrompts) ? state.allReflectionPrompts : [];
+
+  // Eligible roster for completion tracking (Cadets & CLs)
+  const eligibleRoster = (state.allUsers || []).filter(u => ['Cadet', 'CL'].includes(u.role));
+  const profileRoster = (state.allProfiles || []).filter(p => ['Cadet', 'CL'].includes(p.role));
 
   // Private reflections are visible only to TO / HO / CI and the author who posted them
   const visibleReflections = state.allReflections.filter(post => {
@@ -256,107 +262,264 @@ export function renderReflectionBoard(container) {
     return (post.authorEmail || '').toLowerCase() === myEmail;
   });
 
-  const replyBadgeColor = (role) => {
-    if (role === 'TO') return 'bg-purple-900 text-gold-400';
-    if (role === 'CI') return 'bg-blue-700 text-white';
+  const replyBadgeColor = (r) => {
+    if (r === 'TO') return 'bg-purple-900 text-gold-400';
+    if (r === 'CI') return 'bg-blue-700 text-white';
     return 'bg-navy-900 text-gold-400';
   };
 
   container.innerHTML = `
-    <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
-      <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-6 h-fit">
-        <h2 class="text-lg font-bold text-navy-900">Share a Reflection</h2>
-        <p class="text-xs text-slate-500 mt-0.5 mb-4">Write what you learned from today's training, challenges faced, or goals for next training.</p>
-        <form id="reflection-form" class="space-y-3">
+    <div class="space-y-6">
+      <!-- END-OF-TERM PROMPTS & SUBMISSION PROGRESS -->
+      <section class="bg-white rounded-2xl shadow-sm border border-slate-200 p-6 space-y-4">
+        <div class="flex flex-wrap items-start justify-between gap-3">
           <div>
-            <label class="block text-xs font-semibold text-slate-700 mb-1">Training Session / Topic</label>
-            <input type="text" id="ref-topic" required placeholder="e.g. Friday Training — Foot Drills & Knots" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-navy-700" />
+            <h2 class="text-lg font-bold text-navy-900">📌 End-of-Term Reflection Prompts</h2>
+            <p class="text-xs text-slate-500 mt-0.5">Required reflections with deadlines. Unanswered prompts also appear under your tasks.</p>
           </div>
-          <div>
-            <label class="block text-xs font-semibold text-slate-700 mb-1">Your Reflection</label>
-            <textarea id="ref-body" required rows="4" placeholder="What went well? What do you want to improve next week?" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-navy-700"></textarea>
-          </div>
-          <label class="flex items-start gap-2 text-xs text-slate-700 bg-amber-50/70 border border-amber-200 rounded-lg px-3 py-2 cursor-pointer">
-            <input type="checkbox" id="ref-private-toggle" class="mt-0.5 rounded border-amber-400 text-navy-800" />
-            <span>
-              <strong class="text-navy-900">🔒 Private to CIs, HOs & TOs</strong>
-              <span class="block text-[11px] text-slate-500">Only instructors and you will be able to see this post (hidden from peers).</span>
-            </span>
-          </label>
-          <button type="submit" class="w-full bg-navy-800 hover:bg-navy-700 text-white font-semibold text-sm py-2.5 rounded-lg transition">
-            Post Reflection
-          </button>
-        </form>
-      </div>
-
-      <div class="lg:col-span-2 space-y-4">
-        <div class="flex items-center justify-between">
-          <h2 class="text-lg font-bold text-navy-900">Unit Reflection Wall (${visibleReflections.length})</h2>
-          <span class="text-xs text-slate-500">Live updates</span>
         </div>
 
-        ${visibleReflections.length === 0 ? `
-          <div class="bg-white rounded-2xl border border-dashed border-slate-300 p-10 text-center">
-            <p class="text-sm font-semibold text-slate-600">No reflections posted yet.</p>
+        ${canComment ? `
+          <details class="bg-slate-50 border border-slate-200 rounded-xl overflow-hidden">
+            <summary class="px-4 py-2.5 cursor-pointer text-xs font-bold text-navy-900 hover:bg-slate-100">
+              ➕ Pose End-of-Term Reflection Question (TO / HO / CI)
+            </summary>
+            <form id="prompt-create-form" class="p-4 border-t border-slate-200 grid grid-cols-1 sm:grid-cols-12 gap-2.5">
+              <input type="text" id="pr-term" required placeholder="Term (e.g. Term 1 2027)" class="sm:col-span-3 border border-slate-300 rounded-lg px-3 py-2 text-xs bg-white" />
+              <input type="date" id="pr-due" required class="sm:col-span-3 border border-slate-300 rounded-lg px-3 py-2 text-xs bg-white" />
+              <select id="pr-targets" class="sm:col-span-3 border border-slate-300 rounded-lg px-2.5 py-2 text-xs bg-white">
+                <option value="BOTH">Cadets & CLs</option>
+                <option value="CADET">Cadets Only</option>
+                <option value="CL">CLs Only</option>
+              </select>
+              <button type="submit" class="sm:col-span-3 bg-navy-800 hover:bg-navy-700 text-white text-xs font-bold rounded-lg py-2 transition">Publish Prompt</button>
+              <input type="text" id="pr-question" required placeholder="Reflection question (e.g. What was your biggest leadership takeaway this term?)" class="sm:col-span-12 border border-slate-300 rounded-lg px-3 py-2 text-xs bg-white" />
+            </form>
+          </details>
+        ` : ''}
+
+        ${prompts.length === 0 ? `
+          <div class="border border-dashed border-slate-200 rounded-xl p-5 text-center text-xs text-slate-400">
+            No end-of-term reflection prompts posed yet.
           </div>
-        ` : visibleReflections.map(post => `
-          <div class="bg-white rounded-2xl shadow-sm border ${post.isPrivate ? 'border-amber-300 bg-amber-50/20' : 'border-slate-200'} p-5 space-y-3">
-            <div class="flex items-start justify-between gap-2">
-              <div>
-                <div class="flex items-center gap-2 flex-wrap">
-                  <span class="font-bold text-sm text-navy-900">${escapeHtml(post.authorName)}</span>
-                  <span class="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-slate-100 text-slate-600">${escapeHtml(post.authorRole)}</span>
-                  ${post.isPrivate ? `<span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 border border-amber-200">🔒 Private (TO/HO/CI)</span>` : ''}
-                  <span class="text-[11px] text-slate-400">${formatDate(post.createdAt)}</span>
-                </div>
-                <h3 class="text-xs font-bold text-navy-700 uppercase tracking-wide mt-1">${escapeHtml(post.topic)}</h3>
-              </div>
-              ${canModerate ? `<button data-del-ref="${post.id}" class="del-ref-btn text-xs text-red-500 hover:underline shrink-0">Delete</button>` : ''}
-            </div>
+        ` : `
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+            ${prompts.map(pr => {
+              const targets = Array.isArray(pr.targetRoles) && pr.targetRoles.length > 0 ? pr.targetRoles : ['Cadet', 'CL'];
+              const isEligibleRole = targets.includes(role);
+              const mySubmission = state.allReflections.find(r => r.promptId === pr.id && (r.authorEmail || '').toLowerCase() === myEmail);
 
-            <p class="text-sm text-slate-700 whitespace-pre-line leading-relaxed">${escapeHtml(post.body)}</p>
+              // Completion progress for staff (uses users roster if loaded, else falls back to unique submitter emails)
+              const eligibleUsers = eligibleRoster.filter(u => targets.includes(u.role));
+              const submittedEmails = new Set(
+                state.allReflections
+                  .filter(r => r.promptId === pr.id && r.authorEmail)
+                  .map(r => (r.authorEmail || '').toLowerCase())
+              );
+              const denom = eligibleUsers.length > 0 ? eligibleUsers.length : Math.max(submittedEmails.size, profileRoster.length);
+              const doneCount = eligibleUsers.length > 0
+                ? eligibleUsers.filter(u => submittedEmails.has((u.email || '').toLowerCase())).length
+                : submittedEmails.size;
+              const pct = denom > 0 ? Math.min(100, Math.round((doneCount / denom) * 100)) : 0;
+              const pendingNames = eligibleUsers
+                .filter(u => !submittedEmails.has((u.email || '').toLowerCase()))
+                .map(u => formatRankName(u));
 
-            ${(post.comments && post.comments.length > 0) ? `
-              <div class="bg-amber-50/70 border border-amber-200/80 rounded-xl p-3.5 space-y-2.5">
-                ${post.comments.map(c => {
-                  const roleTag = c.authorRole || 'HO';
-                  return `
-                    <div>
-                      <div class="flex items-center gap-2">
-                        <span class="text-[11px] font-bold px-2 py-0.5 rounded ${replyBadgeColor(roleTag)}">${escapeHtml(roleTag)} Reply</span>
-                        <span class="text-xs font-semibold text-navy-900">${escapeHtml(c.authorName)}</span>
-                        <span class="text-[11px] text-slate-400">${escapeHtml(c.dateLabel || '')}</span>
-                      </div>
-                      <p class="text-xs text-slate-700 mt-1 leading-relaxed">${escapeHtml(c.text)}</p>
+              return `
+                <article class="border border-slate-200 rounded-xl p-4 bg-slate-50/50 space-y-3">
+                  <div class="flex items-start justify-between gap-2">
+                    <div class="flex items-center gap-1.5 flex-wrap">
+                      <span class="text-[10px] font-bold px-2 py-0.5 rounded bg-navy-900 text-gold-400">${escapeHtml(pr.term || 'Term')}</span>
+                      <span class="text-[10px] font-semibold px-2 py-0.5 rounded bg-slate-200 text-slate-700">${escapeHtml(targets.join(' & '))}</span>
+                      ${pr.dueDate ? `<span class="text-[11px] font-semibold text-slate-600">Due: <strong>${escapeHtml(pr.dueDate)}</strong></span>` : ''}
                     </div>
-                  `;
-                }).join('')}
-              </div>
-            ` : ''}
+                    ${canModerate ? `<button type="button" data-del-prompt="${escapeHtml(pr.id)}" class="del-prompt-btn text-[11px] text-red-500 hover:underline shrink-0">Delete</button>` : ''}
+                  </div>
 
-            ${canComment ? `
-              <form data-reply-id="${post.id}" class="ho-reply-form flex gap-2 pt-1">
-                <input type="text" required placeholder="Write a ${escapeHtml(state.activeRoleView)} comment..." class="flex-1 border border-slate-300 rounded-lg px-3 py-1.5 text-xs focus:outline-none focus:border-navy-700" />
-                <button type="submit" class="bg-navy-800 hover:bg-navy-700 text-white text-xs font-semibold px-4 py-1.5 rounded-lg transition shrink-0">
-                  Comment
-                </button>
-              </form>
-            ` : ''}
+                  <h3 class="text-sm font-bold text-navy-900 leading-snug">${escapeHtml(pr.question)}</h3>
+
+                  ${canComment ? `
+                    <div class="space-y-1.5 bg-white border border-slate-200 rounded-lg p-3">
+                      <div class="flex items-center justify-between text-[11px]">
+                        <span class="font-bold text-navy-900">Submission Rate</span>
+                        <span class="font-extrabold text-emerald-700">${doneCount}/${denom} (${pct}%)</span>
+                      </div>
+                      <div class="w-full h-2 rounded-full bg-slate-100 overflow-hidden">
+                        <div class="h-full bg-emerald-600 transition-all" style="width: ${pct}%"></div>
+                      </div>
+                      ${pendingNames.length > 0 ? `
+                        <p class="text-[10px] text-slate-500 pt-0.5">Pending: ${escapeHtml(pendingNames.slice(0, 6).join(', '))}${pendingNames.length > 6 ? ` +${pendingNames.length - 6} more` : ''}</p>
+                      ` : (eligibleUsers.length > 0 ? `<p class="text-[10px] text-emerald-700 font-semibold">✓ All eligible members submitted</p>` : '')}
+                    </div>
+                  ` : ''}
+
+                  ${isEligibleRole ? (
+                    mySubmission ? `
+                      <div class="text-xs font-semibold text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-lg px-3 py-2">
+                        ✓ Submitted on ${formatDate(mySubmission.createdAt)}
+                      </div>
+                    ` : `
+                      <button type="button" data-answer-prompt="${escapeHtml(pr.id)}" class="answer-prompt-btn w-full bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold py-2 rounded-lg transition">
+                        Answer This Prompt
+                      </button>
+                    `
+                  ) : ''}
+                </article>
+              `;
+            })}
           </div>
-        `).join('')}
+        `}
+      </section>
+
+      <!-- REFLECTION FORM + WALL -->
+      <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-6 h-fit">
+          <h2 class="text-lg font-bold text-navy-900">Share a Reflection</h2>
+          <p class="text-xs text-slate-500 mt-0.5 mb-4">Answer an end-of-term prompt or journal private training feedback for instructors.</p>
+          <form id="reflection-form" class="space-y-3">
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Prompt Link (Optional)</label>
+              <select id="ref-prompt-select" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-xs bg-white focus:outline-none focus:border-navy-700">
+                <option value="">General / Training Reflection</option>
+                ${prompts.map(pr => `<option value="${escapeHtml(pr.id)}">${escapeHtml(pr.term ? `[${pr.term}] ` : '')}${escapeHtml(pr.question)}</option>`).join('')}
+              </select>
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Training Session / Topic</label>
+              <input type="text" id="ref-topic" required placeholder="e.g. Friday Training — Foot Drills & Knots" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-navy-700" />
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Your Reflection</label>
+              <textarea id="ref-body" required rows="4" placeholder="What went well? What do you want to improve next week?" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-navy-700"></textarea>
+            </div>
+            <label class="flex items-start gap-2 text-xs text-slate-700 bg-amber-50/70 border border-amber-200 rounded-lg px-3 py-2 cursor-pointer">
+              <input type="checkbox" id="ref-private-toggle" class="mt-0.5 rounded border-amber-400 text-navy-800" />
+              <span>
+                <strong class="text-navy-900">🔒 Private to CIs, HOs & TOs</strong>
+                <span class="block text-[11px] text-slate-500">Only instructors and you will be able to see this post (hidden from peers).</span>
+              </span>
+            </label>
+            <button type="submit" class="w-full bg-navy-800 hover:bg-navy-700 text-white font-semibold text-sm py-2.5 rounded-lg transition">
+              Post Reflection
+            </button>
+          </form>
+        </div>
+
+        <div class="lg:col-span-2 space-y-4">
+          <div class="flex items-center justify-between">
+            <h2 class="text-lg font-bold text-navy-900">Unit Reflection Wall (${visibleReflections.length})</h2>
+            <span class="text-xs text-slate-500">Live updates</span>
+          </div>
+
+          ${visibleReflections.length === 0 ? `
+            <div class="bg-white rounded-2xl border border-dashed border-slate-300 p-10 text-center">
+              <p class="text-sm font-semibold text-slate-600">No reflections posted yet.</p>
+            </div>
+          ` : visibleReflections.map(post => {
+            const linkedPrompt = post.promptId ? prompts.find(p => p.id === post.promptId) : null;
+            return `
+              <div class="bg-white rounded-2xl shadow-sm border ${post.isPrivate ? 'border-amber-300 bg-amber-50/20' : 'border-slate-200'} p-5 space-y-3">
+                <div class="flex items-start justify-between gap-2">
+                  <div>
+                    <div class="flex items-center gap-2 flex-wrap">
+                      <span class="font-bold text-sm text-navy-900">${escapeHtml(post.authorName)}</span>
+                      <span class="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-slate-100 text-slate-600">${escapeHtml(post.authorRole)}</span>
+                      ${linkedPrompt ? `<span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-800">📌 ${escapeHtml(linkedPrompt.term || 'End-of-Term')}</span>` : ''}
+                      ${post.isPrivate ? `<span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 border border-amber-200">🔒 Private (TO/HO/CI)</span>` : ''}
+                      <span class="text-[11px] text-slate-400">${formatDate(post.createdAt)}</span>
+                    </div>
+                    <h3 class="text-xs font-bold text-navy-700 uppercase tracking-wide mt-1">${escapeHtml(post.topic)}</h3>
+                  </div>
+                  ${canModerate ? `<button data-del-ref="${post.id}" class="del-ref-btn text-xs text-red-500 hover:underline shrink-0">Delete</button>` : ''}
+                </div>
+
+                <p class="text-sm text-slate-700 whitespace-pre-line leading-relaxed">${escapeHtml(post.body)}</p>
+
+                ${(post.comments && post.comments.length > 0) ? `
+                  <div class="bg-amber-50/70 border border-amber-200/80 rounded-xl p-3.5 space-y-2.5">
+                    ${post.comments.map(c => {
+                      const roleTag = c.authorRole || 'HO';
+                      return `
+                        <div>
+                          <div class="flex items-center gap-2">
+                            <span class="text-[11px] font-bold px-2 py-0.5 rounded ${replyBadgeColor(roleTag)}">${escapeHtml(roleTag)} Reply</span>
+                            <span class="text-xs font-semibold text-navy-900">${escapeHtml(c.authorName)}</span>
+                            <span class="text-[11px] text-slate-400">${escapeHtml(c.dateLabel || '')}</span>
+                          </div>
+                          <p class="text-xs text-slate-700 mt-1 leading-relaxed">${escapeHtml(c.text)}</p>
+                        </div>
+                      `;
+                    }).join('')}
+                  </div>
+                ` : ''}
+
+                ${canComment ? `
+                  <form data-reply-id="${post.id}" class="ho-reply-form flex gap-2 pt-1">
+                    <input type="text" required placeholder="Write a ${escapeHtml(role)} comment..." class="flex-1 border border-slate-300 rounded-lg px-3 py-1.5 text-xs focus:outline-none focus:border-navy-700" />
+                    <button type="submit" class="bg-navy-800 hover:bg-navy-700 text-white text-xs font-semibold px-4 py-1.5 rounded-lg transition shrink-0">
+                      Comment
+                    </button>
+                  </form>
+                ` : ''}
+              </div>
+            `;
+          }).join('')}
+        </div>
       </div>
     </div>
   `;
 
+  // Create prompt
+  document.getElementById('prompt-create-form')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const rawTarget = document.getElementById('pr-targets').value;
+    const targetRoles = rawTarget === 'CADET' ? ['Cadet'] : rawTarget === 'CL' ? ['CL'] : ['Cadet', 'CL'];
+    await addDoc(collection(db, 'reflectionPrompts'), {
+      term: document.getElementById('pr-term').value.trim(),
+      dueDate: document.getElementById('pr-due').value,
+      question: document.getElementById('pr-question').value.trim(),
+      targetRoles,
+      createdBy: formatRankName(state.currentUserProfile),
+      createdAt: serverTimestamp()
+    });
+    e.target.reset();
+  });
+
+  // Delete prompt
+  container.querySelectorAll('.del-prompt-btn').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      if (await showConfirm('Delete this reflection prompt?', { title: 'Delete Prompt', confirmText: 'Delete', danger: true })) {
+        await deleteDoc(doc(db, 'reflectionPrompts', btn.dataset.delPrompt));
+      }
+    });
+  });
+
+  // Prefill reflection form from a prompt
+  container.querySelectorAll('.answer-prompt-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const pr = prompts.find(p => p.id === btn.dataset.answerPrompt);
+      if (!pr) return;
+      const sel = document.getElementById('ref-prompt-select');
+      const topicEl = document.getElementById('ref-topic');
+      if (sel) sel.value = pr.id;
+      if (topicEl) topicEl.value = `${pr.term || 'End-of-Term'} Reflection`;
+      topicEl?.focus();
+      topicEl?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    });
+  });
+
+  // Submit reflection
   document.getElementById('reflection-form').addEventListener('submit', async (e) => {
     e.preventDefault();
     const isPrivate = !!document.getElementById('ref-private-toggle')?.checked;
+    const promptId = String(document.getElementById('ref-prompt-select')?.value || '').trim();
     await addDoc(collection(db, 'reflections'), {
+      promptId: promptId || null,
       topic: document.getElementById('ref-topic').value.trim(),
       body: document.getElementById('ref-body').value.trim(),
       authorEmail: state.currentUserProfile.email,
       authorName: formatRankName(state.currentUserProfile),
-      authorRole: state.activeRoleView,
+      authorRole: role,
       isPrivate,
       comments: [],
       createdAt: serverTimestamp()
@@ -374,7 +537,7 @@ export function renderReflectionBoard(container) {
       await updateDoc(doc(db, 'reflections', form.dataset.replyId), {
         comments: arrayUnion({
           authorName: formatRankName(state.currentUserProfile),
-          authorRole: state.activeRoleView,
+          authorRole: role,
           text,
           dateLabel: today
         })

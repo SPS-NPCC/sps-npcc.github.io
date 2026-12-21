@@ -26,6 +26,7 @@ export const state = {
   allUsers: [],
   allResources: [],
   allReflections: [],
+  allReflectionPrompts: [],
   allLessonPlans: [],
   allTrainingNotices: [],
   allDebriefMinutes: [],
@@ -546,6 +547,44 @@ export function getPendingActionItemsForRole(roleView, userEmail) {
         subTab: 'minutes',
         btnLabel: 'Revise & Resubmit →'
       }));
+
+    const myEmailLower = (userEmail || '').toLowerCase();
+    (state.allReflectionPrompts || []).forEach(pr => {
+      const targets = Array.isArray(pr.targetRoles) && pr.targetRoles.length > 0 ? pr.targetRoles : ['Cadet', 'CL'];
+      if (!targets.includes('CL')) return;
+      const done = (state.allReflections || []).some(r => r.promptId === pr.id && (r.authorEmail || '').toLowerCase() === myEmailLower);
+      if (!done) {
+        actions.push({
+          type: 'End-of-Term Reflection',
+          title: `Submit Reflection: ${pr.question}`,
+          meta: `${pr.term || 'Term'} • Due ${pr.dueDate || 'TBD'}`,
+          date: pr.dueDate || null,
+          status: 'Pending',
+          targetTab: 'reflections',
+          btnLabel: 'Answer Prompt →'
+        });
+      }
+    });
+  }
+
+  if (roleView === 'Cadet') {
+    const myEmailLower = (userEmail || '').toLowerCase();
+    (state.allReflectionPrompts || []).forEach(pr => {
+      const targets = Array.isArray(pr.targetRoles) && pr.targetRoles.length > 0 ? pr.targetRoles : ['Cadet', 'CL'];
+      if (!targets.includes('Cadet')) return;
+      const done = (state.allReflections || []).some(r => r.promptId === pr.id && (r.authorEmail || '').toLowerCase() === myEmailLower);
+      if (!done) {
+        actions.push({
+          type: 'End-of-Term Reflection',
+          title: `Submit Reflection: ${pr.question}`,
+          meta: `${pr.term || 'Term'} • Due ${pr.dueDate || 'TBD'}`,
+          date: pr.dueDate || null,
+          status: 'Pending',
+          targetTab: 'reflections',
+          btnLabel: 'Answer Prompt →'
+        });
+      }
+    });
   }
 
   return actions.sort((a, b) => (a.date || '9999-12-31').localeCompare(b.date || '9999-12-31'));
