@@ -39,9 +39,16 @@
     .animate-fade-in { animation: fadeIn 0.14s ease-out; }
     .no-scrollbar::-webkit-scrollbar { display: none; }
     .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+    :focus-visible { outline: 2px solid #eab308; outline-offset: 2px; }
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+    }
   </style>
 </head>
 <body class="bg-slate-100 text-slate-900 min-h-screen antialiased">
+  <a href="#main-content" class="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-[80] focus:bg-navy-900 focus:text-gold-400 focus:px-4 focus:py-2 focus:rounded-lg focus:text-xs focus:font-bold">
+    Skip to main content
+  </a>
 
   <!-- LOADING SCREEN -->
   <div id="loading-screen" class="min-h-screen flex flex-col items-center justify-center bg-navy-900 text-white p-6">
@@ -50,7 +57,7 @@
       <span class="w-px h-8 bg-slate-200"></span>
       <img src="./npcc-logo.png" alt="NPCC Logo" class="h-11 w-auto object-contain" />
     </div>
-    <p class="text-sm font-semibold text-gold-400 tracking-wide">Loading SPS NPCC Portal...</p>
+    <p class="text-sm font-semibold text-gold-400 tracking-wide">Loading SPS NPCC Portal v3...</p>
   </div>
 
   <!-- LOGIN SCREEN -->
@@ -65,7 +72,7 @@
         </div>
         <div>
           <h1 class="text-2xl font-extrabold text-navy-900 tracking-tight">SPS NPCC Portal</h1>
-          <p class="text-xs text-slate-500 mt-1">St. Patrick's School National Police Cadet Corps</p>
+          <p class="text-xs text-slate-500 mt-1">St. Patrick's School National Police Cadet Corps • v3.0</p>
         </div>
         <button id="google-login-btn" type="button" class="w-full flex items-center justify-center gap-3 bg-navy-900 hover:bg-navy-800 text-white font-semibold text-sm py-3 px-4 rounded-xl shadow-sm transition">
           <svg class="w-4 h-4" viewBox="0 0 24 24" aria-hidden="true">
@@ -76,7 +83,7 @@
           </svg>
           <span>Sign in with Google</span>
         </button>
-        <p id="login-error" class="hidden text-xs text-red-600 bg-red-50 border border-red-200 rounded-xl p-3 text-left"></p>
+        <p id="login-error" class="hidden text-xs text-red-600 bg-red-50 border border-red-200 rounded-xl p-3 text-left" role="alert"></p>
         <p class="text-[11px] text-slate-400">Restricted to whitelisted SPS NPCC members only.</p>
       </div>
     </div>
@@ -95,7 +102,7 @@
         The account <strong id="pending-email" class="text-navy-900"></strong> is not yet on the SPS NPCC Portal roster. Please contact your Teacher Officer, Honorary Officer, or Website Admin to be added.
       </p>
       <button id="pending-logout-btn" type="button" class="bg-navy-800 hover:bg-navy-700 text-white text-xs font-semibold px-5 py-2.5 rounded-xl transition">
-        Sign Out & Switch Account
+        Sign Out &amp; Switch Account
       </button>
     </div>
   </div>
@@ -112,7 +119,10 @@
             <img src="./npcc-logo.png" alt="NPCC Logo" class="h-7 sm:h-8 w-auto object-contain" />
           </div>
           <div class="min-w-0">
-            <h1 class="font-extrabold text-sm sm:text-base tracking-tight leading-tight truncate">SPS NPCC Portal</h1>
+            <div class="flex items-center gap-2">
+              <h1 class="font-extrabold text-sm sm:text-base tracking-tight leading-tight truncate">SPS NPCC Portal</h1>
+              <span class="hidden sm:inline-block text-[10px] font-bold px-1.5 py-0.5 rounded bg-gold-400/20 text-gold-400 border border-gold-400/30">v3.0</span>
+            </div>
             <p id="user-subtitle" class="text-[11px] text-slate-300 truncate"></p>
           </div>
         </div>
@@ -121,13 +131,13 @@
         <div class="flex items-center gap-2 shrink-0">
           <!-- In-App Notification Bell -->
           <div id="notif-wrap" class="relative">
-            <button id="notif-bell-btn" type="button" aria-label="Notifications" class="relative p-2 rounded-lg bg-white/10 hover:bg-white/20 text-white transition flex items-center justify-center">
+            <button id="notif-bell-btn" type="button" aria-label="Notifications" aria-haspopup="true" aria-expanded="false" class="relative p-2 rounded-lg bg-white/10 hover:bg-white/20 text-white transition flex items-center justify-center">
               <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true">
                 <path stroke-linecap="round" stroke-linejoin="round" d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9"/>
               </svg>
               <span id="notif-badge" class="hidden absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full bg-red-500 text-white text-[10px] font-bold flex items-center justify-center shadow">0</span>
             </button>
-            <div id="notif-dropdown" class="hidden fixed sm:absolute right-3 sm:right-0 top-14 sm:top-full sm:mt-2 w-[calc(100vw-1.5rem)] sm:w-96 max-w-md bg-white text-slate-900 rounded-2xl shadow-2xl border border-slate-200 overflow-hidden z-50">
+            <div id="notif-dropdown" role="menu" aria-label="Notifications list" class="hidden fixed sm:absolute right-3 sm:right-0 top-14 sm:top-full sm:mt-2 w-[calc(100vw-1.5rem)] sm:w-96 max-w-md bg-white text-slate-900 rounded-2xl shadow-2xl border border-slate-200 overflow-hidden z-50">
               <div class="bg-navy-900 text-white px-4 py-3 flex items-center justify-between gap-2">
                 <div class="flex items-center gap-2">
                   <span class="font-bold text-xs tracking-wide uppercase">Notifications</span>
@@ -136,7 +146,7 @@
                 <button id="notif-mark-all-btn" type="button" class="text-[11px] text-slate-300 hover:text-gold-400 font-semibold transition">Mark all read</button>
               </div>
               <div id="notif-quiet-banner" class="hidden bg-indigo-50 border-b border-indigo-100 px-4 py-2 text-[11px] text-indigo-900">
-                🌙 Quiet hours — updates posted after 10pm can wait until tomorrow.
+                Quiet hours (10 PM–6 AM SGT) — updates posted late can wait until tomorrow.
               </div>
               <div id="notif-list" class="max-h-[65vh] overflow-y-auto divide-y divide-slate-100"></div>
             </div>
@@ -157,17 +167,17 @@
         </div>
       </div>
 
-      <!-- Navigation Tabs -->
+      <!-- Navigation Tabs (Wrapped cleanly on desktop/mobile so destinations are never hidden off-screen) -->
       <div class="border-t border-navy-800">
-        <nav id="nav-tabs" class="max-w-7xl mx-auto px-2 sm:px-6 flex items-center overflow-x-auto no-scrollbar"></nav>
+        <nav id="nav-tabs" aria-label="Main navigation" class="max-w-7xl mx-auto px-2 sm:px-6 py-1 flex flex-wrap items-center gap-1"></nav>
       </div>
     </header>
 
-    <main id="main-content" class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-6"></main>
+    <main id="main-content" class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-6" tabindex="-1"></main>
   </div>
 
-  <!-- DOCUMENT / MEDIA PREVIEW MODAL -->
-  <div id="preview-modal" class="hidden fixed inset-0 bg-black/75 z-50 flex items-center justify-center p-3 sm:p-6">
+  <!-- DOCUMENT / MEDIA PREVIEW MODAL (Accessible dialog with focus management) -->
+  <div id="preview-modal" role="dialog" aria-modal="true" aria-labelledby="modal-title" class="hidden fixed inset-0 bg-black/75 z-50 flex items-center justify-center p-3 sm:p-6">
     <div class="bg-white rounded-2xl shadow-2xl w-full max-w-5xl h-[85vh] flex flex-col overflow-hidden">
       <div class="bg-navy-900 text-white px-5 py-3.5 flex items-center justify-between gap-3">
         <div class="min-w-0">
@@ -178,14 +188,17 @@
           <a id="modal-external-link" href="#" target="_blank" rel="noopener noreferrer" class="text-xs font-semibold bg-white/15 hover:bg-white/25 px-3 py-1.5 rounded-lg transition">
             Open ↗
           </a>
-          <button id="modal-close-btn" type="button" class="text-xs font-semibold bg-red-600 hover:bg-red-700 px-3 py-1.5 rounded-lg transition">
+          <button id="modal-close-btn" type="button" aria-label="Close preview modal" class="text-xs font-semibold bg-red-600 hover:bg-red-700 px-3 py-1.5 rounded-lg transition">
             Close ✕
           </button>
         </div>
       </div>
-      <iframe id="modal-iframe" src="" class="flex-1 w-full bg-slate-100" frameborder="0" allowfullscreen></iframe>
+      <iframe id="modal-iframe" src="" title="Embedded document or media preview" class="flex-1 w-full bg-slate-100" frameborder="0" allowfullscreen></iframe>
     </div>
   </div>
+
+  <!-- GLOBAL TOAST HOST -->
+  <div id="sps-toast-host" aria-live="polite" class="fixed bottom-5 right-5 z-[70] flex flex-col gap-2 max-w-sm pointer-events-none"></div>
 
   <script type="module" src="./app.js"></script>
 </body>

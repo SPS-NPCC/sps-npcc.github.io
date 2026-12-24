@@ -1,5 +1,5 @@
 import { doc, setDoc, serverTimestamp } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
-import { db, state, escapeHtml, formatRankName, showAlert } from "./core.js";
+import { db, state, escapeHtml, formatRankName, showAlert, showToast } from "./core.js";
 
 // ==========================================
 // MOE 2027 SECONDARY SCHOOL CALENDAR
@@ -599,7 +599,7 @@ function bindSdpEvents(container, term, sdpAll) {
       state.unitHome = { ...(state.unitHome || {}), sdp: nextSdp };
       editingWeekId = null;
       const wObj = term.weeks.find(w => w.id === weekId);
-      saveStatusMsg = `Saved ${wObj ? wObj.label : weekId} (${term.label}).`;
+      showToast(`Saved ${wObj ? wObj.label : weekId} (${term.label}).`, 'success');
       renderSdpPage(container);
     } catch (err) {
       console.error('SDP save failed:', err);

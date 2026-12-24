@@ -3,7 +3,7 @@ import {
   db, state, escapeHtml, todayISO, daysUntil, isPastDate, formatDate,
   getUpcomingBirthdays, getPendingActionItemsForRole, isTaskAssignedToUser,
   navigateTo, profileIdFromEmail, BADGE_CATALOG, TROPHY_PRESETS,
-  showConfirm, showAlert, showPrompt, getDisplayName, formatRankName, getCIRankOrder
+  showConfirm, showAlert, showPrompt, getDisplayName, formatRankName, getCIRankOrder, showToast
 } from "./core.js";
 
 let awardPanelOpen = false;
@@ -1516,6 +1516,7 @@ function bindHomeEvents(container, ctx) {
       createdAt: serverTimestamp()
     });
     input.value = '';
+    showToast('Shoutout posted!', 'success');
   });
 
   document.getElementById('toggle-shoutouts-btn')?.addEventListener('click', () => {
@@ -1542,6 +1543,7 @@ function bindHomeEvents(container, ctx) {
         optionIndex: Number(btn.dataset.voteIdx),
         updatedAt: serverTimestamp()
       });
+      showToast('Vote recorded.', 'success');
     });
   });
 

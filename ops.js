@@ -1,5 +1,5 @@
 import { doc, setDoc, addDoc, updateDoc, deleteDoc, collection, serverTimestamp } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
-import { db, state, escapeHtml, formatSGD, downloadCSV, todayISO, renderCountdownBadge, getPendingActionItemsForRole, getOversightItemsForCommand, isTaskAssignedToUser, navigateTo, showConfirm, showAlert, showPrompt, formatRankName } from "./core.js";
+import { db, state, escapeHtml, formatSGD, downloadCSV, todayISO, renderCountdownBadge, getPendingActionItemsForRole, getOversightItemsForCommand, isTaskAssignedToUser, navigateTo, showConfirm, showAlert, showPrompt, formatRankName, showToast } from "./core.js";
 
 let editingTaskId = null;
 
@@ -229,6 +229,7 @@ function renderAttendanceTracker(container) {
     });
     state.selectedAttendanceId = docRef.id;
     e.target.reset();
+    showToast('Attendance session created.', 'success');
   });
 
   container.querySelectorAll('.sess-item').forEach(el => {
@@ -469,6 +470,7 @@ function renderBudgetTracker(container) {
     });
     e.target.reset();
     document.getElementById('b-date').value = todayISO();
+    showToast('Budget entry logged.', 'success');
   });
 
   document.getElementById('budget-cat-filter').addEventListener('change', (e) => {
@@ -833,6 +835,7 @@ export function renderTaskManager(container) {
         createdAt: serverTimestamp()
       });
       taskForm.reset();
+      showToast('Task assigned.', 'success');
     });
   }
 
@@ -864,6 +867,7 @@ export function renderTaskManager(container) {
         updatedAt: serverTimestamp()
       });
       editingTaskId = null;
+      showToast('Task updated.', 'success');
     });
   });
 

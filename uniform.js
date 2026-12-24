@@ -2,7 +2,7 @@ import { doc, setDoc, serverTimestamp } from "https://www.gstatic.com/firebasejs
 import {
   db, state, escapeHtml, profileIdFromEmail, BADGE_CATALOG,
   openPreviewModal, showConfirm, showAlert, getDisplayName,
-  formatRankName, getCIRankOrder
+  formatRankName, getCIRankOrder, showToast
 } from "./core.js";
 
 // Module-local UI state
@@ -817,6 +817,7 @@ function bindUniformEvents(container, ctx) {
         uniformSeries: seeded,
         updatedAt: serverTimestamp()
       }, { merge: true });
+      showToast('5-episode starter series activated.', 'success');
     });
 
     document.getElementById('ug-ep-cancel')?.addEventListener('click', () => {
@@ -900,6 +901,7 @@ function bindUniformEvents(container, ctx) {
         uniformSeries: nextList,
         updatedAt: serverTimestamp()
       }, { merge: true });
+      showToast('Uniform series episode saved.', 'success');
     });
   }
 }

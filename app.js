@@ -1,7 +1,7 @@
 import { signInWithPopup, signOut, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-auth.js";
 import { doc, getDoc, setDoc, collection, getDocs, onSnapshot, query, orderBy, serverTimestamp } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
 
-import { auth, db, provider, state, ROLE_TABS, escapeHtml, formatSGD, getMillis, todayISO, getPendingActionItemsForRole, getUpcomingBirthdays, isTaskAssignedToUser, formatRankName, navigateTo, getNotificationsForUser, markNotifRead, markAllNotifsRead, isQuietHoursSGT } from "./core.js";
+import { auth, db, provider, state, ROLE_TABS, escapeHtml, formatSGD, getMillis, todayISO, getPendingActionItemsForRole, getUpcomingBirthdays, isTaskAssignedToUser, formatRankName, navigateTo, getNotificationsForUser, markNotifRead, markAllNotifsRead, isQuietHoursSGT, showToast } from "./core.js";
 import { renderHomePage } from "./home.js";
 import { renderSubmissionsHub, renderVettingHub } from "./vetting.js";
 import { renderScheduleAndHq } from "./schedule.js";
@@ -11,6 +11,14 @@ import { renderAdminPanel } from "./admin.js";
 import { renderUniformPage } from "./uniform.js";
 import { renderSdpPage } from "./sdp.js";
 import { renderProfilesPage } from "./profiles.js";
+
+const ROLE_PURPOSE = {
+  TO: 'Command oversight, final UTN approvals, attendance & budget governance.',
+  HO: 'Unit oversight, vetting support, attendance, budget & cadet development.',
+  CI: 'Vet UTNs, Lesson Plans & Debrief Minutes; guide standards & profiles.',
+  CL: 'Submit UTNs, Lesson Plans & Debrief Minutes; execute squad training.',
+  Cadet: 'Check upcoming training, uniform readiness, Hard Skills & reflections.'
+};
 
 let unsubscribes = [];
 
@@ -79,24 +87,40 @@ function clearNotifTimer() {
 const handleLogout = () => {
   clearListeners();
   clearNotifTimer();
-  document.getElementById('notif-dropdown')?.classList.add('hidden');
+  const dd = document.getElementById('notif-dropdown');
+  const bb = document.getElementById('notif-bell-btn');
+  dd?.classList.add('hidden');
+  bb?.setAttribute('aria-expanded', 'false');
   signOut(auth);
 };
 
-// Notification Bell Toggle & Outside Click
+// Notification Bell Toggle, Outside Click & Escape key
 const notifBellBtn = document.getElementById('notif-bell-btn');
 const notifDropdown = document.getElementById('notif-dropdown');
 const notifMarkAllBtn = document.getElementById('notif-mark-all-btn');
 
+function closeNotifDropdown() {
+  notifDropdown?.classList.add('hidden');
+  notifBellBtn?.setAttribute('aria-expanded', 'false');
+}
+
 if (notifBellBtn && notifDropdown) {
   notifBellBtn.addEventListener('click', (e) => {
     e.stopPropagation();
-    notifDropdown.classList.toggle('hidden');
-    if (!notifDropdown.classList.contains('hidden')) renderNotificationBell();
+    const willOpen = notifDropdown.classList.contains('hidden');
+    notifDropdown.classList.toggle('hidden', !willOpen);
+    notifBellBtn.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
+    if (willOpen) renderNotificationBell();
   });
   document.addEventListener('click', (e) => {
     const wrap = document.getElementById('notif-wrap');
-    if (wrap && !wrap.contains(e.target)) notifDropdown.classList.add('hidden');
+    if (wrap && !wrap.contains(e.target)) closeNotifDropdown();
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && !notifDropdown.classList.contains('hidden')) {
+      closeNotifDropdown();
+      notifBellBtn.focus();
+    }
   });
 }
 
@@ -106,6 +130,7 @@ if (notifMarkAllBtn) {
     const all = getNotificationsForUser(state.activeRoleView, state.currentUserProfile);
     markAllNotifsRead(state.currentUserProfile.email, all.map(n => n.id));
     renderNotificationBell();
+    showToast('All notifications marked as read.', 'info');
   });
 }
 
@@ -147,7 +172,7 @@ export function renderNotificationBell() {
     <button type="button" data-nidx="${idx}" class="notif-item-btn w-full text-left px-4 py-3 flex items-start gap-3 transition hover:bg-slate-50 ${
       n.read ? 'bg-white' : (n.urgent ? 'bg-red-50/60' : 'bg-amber-50/40')
     }">
-      <span class="text-base leading-none mt-0.5 shrink-0">${n.icon}</span>
+      <span class="text-base leading-none mt-0.5 shrink-0" aria-hidden="true">${n.icon}</span>
       <div class="flex-1 min-w-0">
         <div class="flex items-center justify-between gap-2">
           <span class="text-[10px] font-bold uppercase tracking-wide ${n.urgent ? 'text-red-700' : 'text-navy-700'}">${escapeHtml(n.category)}</span>
@@ -156,7 +181,7 @@ export function renderNotificationBell() {
         <div class="text-xs ${n.read ? 'font-medium text-slate-700' : 'font-bold text-navy-900'} mt-0.5 leading-snug">${escapeHtml(n.title)}</div>
         <div class="text-[11px] text-slate-500 mt-0.5 leading-snug">${escapeHtml(n.meta)}</div>
       </div>
-      ${!n.read ? `<span class="w-2 h-2 rounded-full ${n.urgent ? 'bg-red-500' : 'bg-gold-500'} mt-1.5 shrink-0"></span>` : ''}
+      ${!n.read ? `<span class="w-2 h-2 rounded-full ${n.urgent ? 'bg-red-500' : 'bg-gold-500'} mt-1.5 shrink-0" aria-label="Unread"></span>` : ''}
     </button>
   `).join('');
 
@@ -165,7 +190,7 @@ export function renderNotificationBell() {
       const item = notifs[Number(btn.dataset.nidx)];
       if (!item) return;
       markNotifRead(state.currentUserProfile.email, item.id);
-      notifDropdown?.classList.add('hidden');
+      closeNotifDropdown();
       renderNotificationBell();
       if (item.nav) navigateTo(item.nav.tab, item.nav);
     });
@@ -180,6 +205,7 @@ document.getElementById('preview-role-select').addEventListener('change', (e) =>
   state.activeTab = getVisibleTabs()[0].id;
   renderNavAndContent();
   renderNotificationBell();
+  showToast(`Previewing portal as ${state.activeRoleView}.`, 'info');
 });
 
 // Auth Listener
@@ -250,12 +276,13 @@ onAuthStateChanged(auth, async (user) => {
 });
 
 function startRealtimeListeners() {
-  const onErr = (name) => (err) => console.warn(`Listener error (${name}):`, err.message);
+  const onErr = (name) => (err) => {
+    console.warn(`Listener error (${name}):`, err.message);
+  };
   const role = state.currentUserProfile?.role;
   const isAdmin = state.currentUserProfile?.isAdmin;
   const isCommand = isAdmin || ['TO', 'HO'].includes(role);
 
-  // Home, Trophy Case, Shoutouts & Poll listeners (all whitelisted members)
   unsubscribes.push(
     onSnapshot(collection(db, 'cadetProfiles'), (snap) => {
       state.allProfiles = snap.docs.map(d => ({ id: d.id, ...d.data() }));
@@ -436,14 +463,15 @@ export function renderNavTabs() {
   const tabs = getVisibleTabs();
   navEl.innerHTML = tabs.map(t => {
     const badge = getTabBadgeCount(t.id);
+    const active = state.activeTab === t.id;
     return `
-      <button data-tab="${t.id}" class="tab-btn whitespace-nowrap px-4 py-3 text-xs font-semibold border-b-2 transition flex items-center gap-1.5 ${
-        state.activeTab === t.id
-          ? 'border-gold-400 text-gold-400'
-          : 'border-transparent text-slate-300 hover:text-white'
+      <button type="button" data-tab="${t.id}" ${active ? 'aria-current="page"' : ''} class="tab-btn whitespace-nowrap px-3.5 py-2.5 text-xs font-semibold rounded-lg border-b-2 transition flex items-center gap-1.5 ${
+        active
+          ? 'border-gold-400 text-gold-400 bg-white/5'
+          : 'border-transparent text-slate-300 hover:text-white hover:bg-white/5'
       }">
         <span>${t.label}</span>
-        ${badge > 0 ? `<span class="text-[10px] font-bold px-1.5 py-0.2 rounded-full bg-red-500 text-white">${badge}</span>` : ''}
+        ${badge > 0 ? `<span class="text-[10px] font-bold px-1.5 py-0.2 rounded-full bg-red-500 text-white" aria-label="${badge} pending">${badge}</span>` : ''}
       </button>
     `;
   }).join('');
@@ -456,8 +484,26 @@ export function renderNavTabs() {
   });
 }
 
+function renderRolePurposeStrip(main) {
+  const existing = document.getElementById('role-purpose-strip');
+  if (existing) existing.remove();
+  const purpose = ROLE_PURPOSE[state.activeRoleView];
+  if (!purpose || !main) return;
+  const strip = document.createElement('div');
+  strip.id = 'role-purpose-strip';
+  strip.className = 'max-w-7xl w-full mx-auto px-4 sm:px-6 pt-4';
+  strip.innerHTML = `
+    <div class="bg-white/80 border border-slate-200 rounded-xl px-4 py-2 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600">
+      <div><strong class="text-navy-900">${escapeHtml(state.activeRoleView)} Focus:</strong> ${escapeHtml(purpose)}</div>
+      <span class="text-[10px] font-bold uppercase tracking-wider text-slate-400">SPS NPCC v3.0</span>
+    </div>
+  `;
+  main.parentNode.insertBefore(strip, main);
+}
+
 export function renderNavAndContent() {
   renderNavTabs();
+  renderRolePurposeStrip(document.getElementById('main-content'));
   renderContent();
 }
 
@@ -498,7 +544,6 @@ function renderCommandOverview(container) {
 
   container.innerHTML = `
     <div class="space-y-6">
-      <!-- KPI Row -->
       <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
         <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-5">
           <p class="text-xs font-semibold text-slate-500 uppercase">Your Action Items</p>
@@ -522,7 +567,6 @@ function renderCommandOverview(container) {
         </div>
       </div>
 
-      <!-- Upcoming Birthdays (Next 60 Days) -->
       <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-6">
         <div class="flex items-center justify-between mb-3">
           <div>
@@ -531,7 +575,6 @@ function renderCommandOverview(container) {
           </div>
           ${state.currentUserProfile?.isAdmin ? `<button data-jump="admin" class="jump-btn text-xs text-navy-700 font-semibold hover:underline">Manage Roster →</button>` : ''}
         </div>
-
         ${upcomingBirthdays.length === 0 ? `
           <p class="text-xs text-slate-400 py-3 text-center">No upcoming birthdays logged in the next 60 days.</p>
         ` : `
@@ -556,7 +599,6 @@ function renderCommandOverview(container) {
         `}
       </div>
 
-      <!-- Bottom Row: HQ Activities & Reflections -->
       <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
         <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-6">
           <div class="flex items-center justify-between mb-4">

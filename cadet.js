@@ -1,5 +1,5 @@
 import { doc, addDoc, updateDoc, deleteDoc, collection, arrayUnion, serverTimestamp } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
-import { db, state, escapeHtml, formatDate, openPreviewModal, isGoogleDriveUrl, getDomainLabel, navigateTo, showConfirm, showAlert, formatRankName } from "./core.js";
+import { db, state, escapeHtml, formatDate, openPreviewModal, isGoogleDriveUrl, getDomainLabel, navigateTo, showConfirm, showAlert, formatRankName, showToast, withButtonLock } from "./core.js";
 
 // ==========================================
 // PROMOTION ASSESSMENT REQUIREMENTS DATA (ON-PORTAL)
@@ -589,7 +589,10 @@ export function renderHardSkillsHub(container) {
       });
       addForm.reset();
       if (needsVetting) {
+        showToast('External link submitted for CI/Officer vetting.', 'info');
         await showAlert('External link submitted! A CI or Officer will vet and approve it before it appears to cadets.', { title: 'Submitted for Vetting' });
+      } else {
+        showToast('Material published to Hard Skills Hub.', 'success');
       }
     });
   }
@@ -609,6 +612,7 @@ export function renderHardSkillsHub(container) {
     btn.addEventListener('click', async () => {
       if (await showConfirm('Delete this material from the Hard Skills Hub?', { title: 'Delete Material', confirmText: 'Delete', danger: true })) {
         await deleteDoc(doc(db, 'resources', btn.dataset.delRes));
+        showToast('Material deleted.', 'info');
       }
     });
   });
@@ -856,6 +860,7 @@ export function renderReflectionBoard(container) {
       createdAt: serverTimestamp()
     });
     e.target.reset();
+    showToast('Reflection prompt published.', 'success');
   });
 
   // Delete prompt
@@ -863,6 +868,7 @@ export function renderReflectionBoard(container) {
     btn.addEventListener('click', async () => {
       if (await showConfirm('Delete this reflection prompt?', { title: 'Delete Prompt', confirmText: 'Delete', danger: true })) {
         await deleteDoc(doc(db, 'reflectionPrompts', btn.dataset.delPrompt));
+        showToast('Reflection prompt deleted.', 'info');
       }
     });
   });
@@ -898,6 +904,7 @@ export function renderReflectionBoard(container) {
       createdAt: serverTimestamp()
     });
     e.target.reset();
+    showToast(isPrivate ? 'Private reflection posted (TO/HO/CI only).' : 'Reflection posted to Unit Wall.', 'success');
   });
 
   container.querySelectorAll('.ho-reply-form').forEach(form => {
@@ -916,6 +923,7 @@ export function renderReflectionBoard(container) {
         })
       });
       input.value = '';
+      showToast('Comment posted.', 'success');
     });
   });
 
@@ -923,6 +931,7 @@ export function renderReflectionBoard(container) {
     btn.addEventListener('click', async () => {
       if (await showConfirm('Delete this reflection post?', { title: 'Delete Reflection', confirmText: 'Delete', danger: true })) {
         await deleteDoc(doc(db, 'reflections', btn.dataset.delRef));
+        showToast('Reflection deleted.', 'info');
       }
     });
   });

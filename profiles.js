@@ -2,7 +2,7 @@ import { doc, updateDoc, arrayUnion, serverTimestamp } from "https://www.gstatic
 import {
   db, state, escapeHtml, profileIdFromEmail, BADGE_CATALOG,
   getDisplayName, formatRankName, getCIRankOrder, todayISO,
-  showConfirm, showAlert
+  showConfirm, showAlert, showToast
 } from "./core.js";
 
 const PROFILE_ROLES = ['Cadet', 'CL', 'CI'];
@@ -432,7 +432,7 @@ export function renderProfilesPage(container) {
       addedAtMs: Date.now()
     };
     await updateDoc(profRef, { eventsAttended: arrayUnion(item), updatedAt: serverTimestamp() });
-    statusMsg = `Added event for ${formatRankName(active)}.`;
+    showToast(`Added event for ${formatRankName(active)}.`, 'success');
     renderProfilesPage(container);
   });
 
@@ -455,7 +455,7 @@ export function renderProfilesPage(container) {
       addedAtMs: Date.now()
     };
     await updateDoc(profRef, { leadershipContributions: arrayUnion(item), updatedAt: serverTimestamp() });
-    statusMsg = `Added leadership contribution for ${formatRankName(active)}.`;
+    showToast(`Added leadership contribution for ${formatRankName(active)}.`, 'success');
     renderProfilesPage(container);
   });
 
@@ -480,7 +480,7 @@ export function renderProfilesPage(container) {
       dateLabel: new Date().toLocaleDateString('en-SG', { day: 'numeric', month: 'short', year: 'numeric' })
     };
     await updateDoc(profRef, { profileRemarks: arrayUnion(item), updatedAt: serverTimestamp() });
-    statusMsg = `Saved ${role} remark for ${formatRankName(active)}.`;
+    showToast(`Saved ${role} remark for ${formatRankName(active)}.`, 'success');
     renderProfilesPage(container);
   });
 

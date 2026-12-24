@@ -1,5 +1,5 @@
 import { doc, addDoc, updateDoc, deleteDoc, collection, arrayUnion, serverTimestamp } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
-import { db, state, escapeHtml, isPastDate, renderCountdownBadge, openPreviewModal, getDomainLabel, formatDate, showConfirm, formatRankName } from "./core.js";
+import { db, state, escapeHtml, isPastDate, renderCountdownBadge, openPreviewModal, getDomainLabel, formatDate, showConfirm, formatRankName, showToast } from "./core.js";
 
 const UTN_CHECKLIST = [
   { key: 'attire_timings', label: 'Attire & reporting timings accurate' },
@@ -362,6 +362,7 @@ function renderSubmitUTN(container) {
       updatedAt: serverTimestamp()
     });
     e.target.reset();
+    showToast('UTN submitted for CI vetting.', 'success');
   });
 
   container.querySelectorAll('.utn-preview-btn').forEach(btn => {
@@ -375,6 +376,7 @@ function renderSubmitUTN(container) {
     btn.addEventListener('click', async () => {
       if (await showConfirm('Delete this draft Unit Training Notice?', { title: 'Delete Draft UTN', confirmText: 'Delete', danger: true })) {
         await deleteDoc(doc(db, 'trainingNotices', btn.dataset.clDelUtn));
+        showToast('Draft UTN deleted.', 'info');
       }
     });
   });
@@ -541,6 +543,7 @@ function renderSubmitLessonPlans(container) {
       updatedAt: serverTimestamp()
     });
     e.target.reset();
+    showToast('Lesson plan submitted for CI vetting.', 'success');
   });
 
   container.querySelectorAll('.lp-preview-btn').forEach(btn => {
@@ -554,6 +557,7 @@ function renderSubmitLessonPlans(container) {
     btn.addEventListener('click', async () => {
       if (await showConfirm('Delete this draft lesson plan?', { title: 'Delete Draft Lesson Plan', confirmText: 'Delete', danger: true })) {
         await deleteDoc(doc(db, 'lessonPlans', btn.dataset.clDelLp));
+        showToast('Draft lesson plan deleted.', 'info');
       }
     });
   });
@@ -754,6 +758,7 @@ function renderExternalLinksVetting(container) {
         vettedBy: formatRankName(state.currentUserProfile),
         updatedAt: serverTimestamp()
       });
+      showToast(`External link marked as ${btn.dataset.linkStatus}.`, btn.dataset.linkStatus === 'Approved' ? 'success' : 'info');
     });
   });
 
@@ -761,6 +766,7 @@ function renderExternalLinksVetting(container) {
     btn.addEventListener('click', async () => {
       if (await showConfirm('Delete this resource permanently?', { title: 'Delete External Link', confirmText: 'Delete', danger: true })) {
         await deleteDoc(doc(db, 'resources', btn.dataset.delLink));
+        showToast('External link deleted.', 'info');
       }
     });
   });
@@ -969,6 +975,7 @@ function renderUTNVetting(container) {
     btn.addEventListener('click', async () => {
       if (await showConfirm('Delete this Unit Training Notice?', { title: 'Delete UTN', confirmText: 'Delete', danger: true })) {
         await deleteDoc(doc(db, 'trainingNotices', btn.dataset.delUtn));
+        showToast('UTN deleted.', 'info');
       }
     });
   });
@@ -1132,6 +1139,7 @@ function renderLessonPlanVetting(container) {
     btn.addEventListener('click', async () => {
       if (await showConfirm('Delete this lesson plan submission?', { title: 'Delete Lesson Plan', confirmText: 'Delete', danger: true })) {
         await deleteDoc(doc(db, 'lessonPlans', btn.dataset.delLp));
+        showToast('Lesson plan deleted.', 'info');
       }
     });
   });
@@ -1245,6 +1253,7 @@ function renderSubmitDebriefMinutes(container) {
       updatedAt: serverTimestamp()
     });
     e.target.reset();
+    showToast('Debrief minutes submitted for CI approval.', 'success');
   });
 
   container.querySelectorAll('.dm-preview-btn').forEach(btn => {
@@ -1368,6 +1377,7 @@ function renderDebriefMinutesVetting(container) {
     btn.addEventListener('click', async () => {
       if (await showConfirm('Delete these debrief minutes?', { title: 'Delete Minutes', confirmText: 'Delete', danger: true })) {
         await deleteDoc(doc(db, 'debriefMinutes', btn.dataset.delDm));
+        showToast('Debrief minutes deleted.', 'info');
       }
     });
   });

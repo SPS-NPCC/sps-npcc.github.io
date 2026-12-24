@@ -158,18 +158,37 @@ export function escapeHtml(str = '') {
 }
 
 export function todayISO() {
+  try {
+    const parts = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Asia/Singapore',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit'
+    }).formatToParts(new Date());
+    const y = parts.find(p => p.type === 'year')?.value;
+    const m = parts.find(p => p.type === 'month')?.value;
+    const d = parts.find(p => p.type === 'day')?.value;
+    if (y && m && d) return `${y}-${m}-${d}`;
+  } catch {}
   return new Date().toISOString().split('T')[0];
+}
+
+export function getSGTDateParts() {
+  const iso = todayISO();
+  const [y, m, d] = iso.split('-').map(Number);
+  return { year: y, month: m, day: d, iso };
 }
 
 export function isPastDate(dateStr) {
   if (!dateStr) return false;
-  return dateStr < todayISO();
+  return String(dateStr).slice(0, 10) < todayISO();
 }
 
 export function daysUntil(dateStr) {
   if (!dateStr) return null;
-  const target = Date.parse(dateStr + 'T00:00:00Z');
-  const today = Date.parse(todayISO() + 'T00:00:00Z');
+  const clean = String(dateStr).slice(0, 10);
+  const target = Date.parse(clean + 'T00:00:00+08:00');
+  const today = Date.parse(todayISO() + 'T00:00:00+08:00');
   if (isNaN(target) || isNaN(today)) return null;
   return Math.round((target - today) / 86400000);
 }
@@ -280,8 +299,8 @@ export function formatBirthdayMMDD(mmdd = '') {
 
 // Returns members whose birthday falls within the next `windowDays` days (handles Dec -> Jan wrap)
 export function getUpcomingBirthdays(users = [], windowDays = 60) {
-  const now = new Date();
-  const todayUTC = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
+  const { year: sgtYear, month: sgtMonth, day: sgtDay } = getSGTDateParts();
+  const todayUTC = Date.UTC(sgtYear, sgtMonth - 1, sgtDay);
   const results = [];
 
   users.forEach(u => {
@@ -1374,4 +1393,47 @@ export function getNotificationsForUser(roleView, profile) {
 
   // Sort: newest first
   return items.sort((a, b) => (b.ts || 0) - (a.ts || 0));
+}
+
+
+// ==========================================
+// TOAST FEEDBACK & BUTTON LOADING HELPERS
+// ==========================================
+export function showToast(message, type = 'success') {
+  let host = document.getElementById('sps-toast-host');
+  if (!host) {
+    host = document.createElement('div');
+    host.id = 'sps-toast-host';
+    host.className = 'fixed bottom-5 right-5 z-[70] flex flex-col gap-2 max-w-sm pointer-events-none';
+    host.setAttribute('aria-live', 'polite');
+    document.body.appendChild(host);
+  }
+  const tones = {
+    success: 'bg-emerald-900 text-white border-emerald-500',
+    error: 'bg-red-900 text-white border-red-500',
+    info: 'bg-navy-900 text-gold-400 border-gold-400/50'
+  };
+  const toast = document.createElement('div');
+  toast.className = `pointer-events-auto border rounded-xl px-4 py-2.5 text-xs font-semibold shadow-lg transition-opacity ${tones[type] || tones.info}`;
+  toast.textContent = message;
+  host.appendChild(toast);
+  setTimeout(() => {
+    toast.style.opacity = '0';
+    setTimeout(() => toast.remove(), 250);
+  }, 3200);
+}
+
+export async function withButtonLock(btn, loadingText, fn) {
+  if (!btn || btn.dataset.locked === '1') return await fn();
+  const origHtml = btn.innerHTML;
+  btn.dataset.locked = '1';
+  btn.disabled = true;
+  btn.innerHTML = escapeHtml(loadingText || 'Saving...');
+  try {
+    return await fn();
+  } finally {
+    btn.disabled = false;
+    btn.dataset.locked = '0';
+    btn.innerHTML = origHtml;
+  }
 }
