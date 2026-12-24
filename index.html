@@ -6,25 +6,43 @@
   <title>SPS NPCC Portal</title>
   <link rel="icon" type="image/png" href="./npcc-logo.png" />
   <link rel="manifest" href="./manifest.json" />
-  <meta name="theme-color" content="#0b1f3a" />
+  <meta name="theme-color" content="#081930" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="SPS NPCC" />
   <link rel="apple-touch-icon" href="./npcc-logo.png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
   <script src="https://cdn.tailwindcss.com"></script>
   <script>
     tailwind.config = {
       theme: {
         extend: {
+          fontFamily: {
+            sans: ['"Plus Jakarta Sans"', 'ui-sans-serif', 'system-ui', '-apple-system', 'BlinkMacSystemFont', '"Segoe UI"', 'sans-serif']
+          },
           colors: {
             navy: {
-              900: '#0b1f3a',
-              800: '#132c4e',
-              700: '#1b3b66'
+              950: '#051020',
+              900: '#081930',
+              800: '#0f2544',
+              700: '#18345c'
             },
             gold: {
-              400: '#facc15',
-              500: '#eab308'
+              300: '#e2ca92',
+              400: '#d4b46c',
+              500: '#C6A45A',
+              600: '#a88740'
+            },
+            brand: {
+              green: '#176849',
+              greenDark: '#125239',
+              greenSoft: '#e8f3ee',
+              canvas: '#F3F5F7',
+              ink: '#172538',
+              alert: '#B94242',
+              alertSoft: '#fdf0f0'
             }
           }
         }
@@ -32,20 +50,70 @@
     };
   </script>
   <style>
+    :root {
+      --sps-navy: #081930;
+      --sps-green: #176849;
+      --sps-gold: #C6A45A;
+      --sps-canvas: #F3F5F7;
+      --sps-text: #172538;
+      --sps-alert: #B94242;
+    }
+    body {
+      font-family: "Plus Jakarta Sans", ui-sans-serif, system-ui, -apple-system, sans-serif;
+      background-color: var(--sps-canvas);
+      color: var(--sps-text);
+    }
     @keyframes fadeIn {
-      from { opacity: 0; transform: scale(0.97); }
+      from { opacity: 0; transform: scale(0.98); }
       to { opacity: 1; transform: scale(1); }
     }
     .animate-fade-in { animation: fadeIn 0.14s ease-out; }
     .no-scrollbar::-webkit-scrollbar { display: none; }
     .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
-    :focus-visible { outline: 2px solid #eab308; outline-offset: 2px; }
+    :focus-visible { outline: 2px solid #C6A45A; outline-offset: 2px; }
+
+    /* Shared Stage 1 UI Primitives */
+    .sps-card {
+      background: #ffffff;
+      border: 1px solid #e2e8f0;
+      border-radius: 1rem;
+      box-shadow: 0 1px 2px rgba(8, 25, 48, 0.04);
+    }
+    .sps-btn-primary {
+      background-color: var(--sps-navy);
+      color: #ffffff;
+      font-weight: 600;
+      border-radius: 0.75rem;
+      transition: background-color 0.15s ease;
+    }
+    .sps-btn-primary:hover { background-color: #0f2544; }
+    .sps-btn-green {
+      background-color: var(--sps-green);
+      color: #ffffff;
+      font-weight: 600;
+      border-radius: 0.75rem;
+      transition: background-color 0.15s ease;
+    }
+    .sps-btn-green:hover { background-color: #125239; }
+    .sps-btn-secondary {
+      background-color: #ffffff;
+      color: var(--sps-text);
+      border: 1px solid #cbd5e1;
+      font-weight: 600;
+      border-radius: 0.75rem;
+      transition: background-color 0.15s ease, border-color 0.15s ease;
+    }
+    .sps-btn-secondary:hover { background-color: #f8fafc; border-color: #94a3b8; }
+
+    /* Mobile safe-area bottom spacing */
+    .pb-safe { padding-bottom: env(safe-area-inset-bottom, 0px); }
+
     @media (prefers-reduced-motion: reduce) {
       *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
     }
   </style>
 </head>
-<body class="bg-slate-100 text-slate-900 min-h-screen antialiased">
+<body class="bg-brand-canvas text-brand-ink min-h-screen antialiased">
   <a href="#main-content" class="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-[80] focus:bg-navy-900 focus:text-gold-400 focus:px-4 focus:py-2 focus:rounded-lg focus:text-xs focus:font-bold">
     Skip to main content
   </a>
@@ -57,13 +125,13 @@
       <span class="w-px h-8 bg-slate-200"></span>
       <img src="./npcc-logo.png" alt="NPCC Logo" class="h-11 w-auto object-contain" />
     </div>
-    <p class="text-sm font-semibold text-gold-400 tracking-wide">Loading SPS NPCC Portal v3...</p>
+    <p class="text-sm font-semibold text-gold-400 tracking-wide">Loading SPS NPCC Portal...</p>
   </div>
 
   <!-- LOGIN SCREEN -->
-  <div id="login-screen" class="hidden min-h-screen flex items-center justify-center bg-gradient-to-br from-navy-900 via-navy-800 to-emerald-950 p-4">
+  <div id="login-screen" class="hidden min-h-screen flex items-center justify-center bg-gradient-to-br from-navy-950 via-navy-900 to-[#0e3b2a] p-4">
     <div class="bg-white rounded-2xl shadow-2xl max-w-md w-full overflow-hidden border border-slate-200">
-      <div class="h-1.5 bg-gradient-to-r from-emerald-500 via-gold-400 to-emerald-500"></div>
+      <div class="h-1.5 bg-gradient-to-r from-brand-green via-gold-500 to-brand-green"></div>
       <div class="p-8 text-center space-y-5">
         <div class="inline-flex items-center justify-center gap-4 bg-white border border-slate-200 rounded-2xl px-5 py-3 shadow-sm">
           <img src="./sps-logo.png" alt="St. Patrick's School Logo" class="h-16 w-auto object-contain" />
@@ -72,7 +140,7 @@
         </div>
         <div>
           <h1 class="text-2xl font-extrabold text-navy-900 tracking-tight">SPS NPCC Portal</h1>
-          <p class="text-xs text-slate-500 mt-1">St. Patrick's School National Police Cadet Corps • v3.0</p>
+          <p class="text-xs text-slate-500 mt-1">St. Patrick's School National Police Cadet Corps</p>
         </div>
         <button id="google-login-btn" type="button" class="w-full flex items-center justify-center gap-3 bg-navy-900 hover:bg-navy-800 text-white font-semibold text-sm py-3 px-4 rounded-xl shadow-sm transition">
           <svg class="w-4 h-4" viewBox="0 0 24 24" aria-hidden="true">
@@ -83,14 +151,14 @@
           </svg>
           <span>Sign in with Google</span>
         </button>
-        <p id="login-error" class="hidden text-xs text-red-600 bg-red-50 border border-red-200 rounded-xl p-3 text-left" role="alert"></p>
+        <p id="login-error" class="hidden text-xs text-red-700 bg-brand-alertSoft border border-red-200 rounded-xl p-3 text-left" role="alert"></p>
         <p class="text-[11px] text-slate-400">Restricted to whitelisted SPS NPCC members only.</p>
       </div>
     </div>
   </div>
 
   <!-- PENDING / NOT WHITELISTED SCREEN -->
-  <div id="pending-screen" class="hidden min-h-screen flex items-center justify-center bg-slate-100 p-4">
+  <div id="pending-screen" class="hidden min-h-screen flex items-center justify-center bg-brand-canvas p-4">
     <div class="bg-white rounded-2xl shadow-lg border border-slate-200 max-w-md w-full p-8 text-center space-y-4">
       <div class="inline-flex items-center justify-center gap-3 bg-white border border-slate-200 rounded-2xl px-4 py-2.5">
         <img src="./sps-logo.png" alt="St. Patrick's School Logo" class="h-11 w-auto object-contain" />
@@ -101,47 +169,55 @@
       <p class="text-xs text-slate-600 leading-relaxed">
         The account <strong id="pending-email" class="text-navy-900"></strong> is not yet on the SPS NPCC Portal roster. Please contact your Teacher Officer, Honorary Officer, or Website Admin to be added.
       </p>
-      <button id="pending-logout-btn" type="button" class="bg-navy-800 hover:bg-navy-700 text-white text-xs font-semibold px-5 py-2.5 rounded-xl transition">
+      <button id="pending-logout-btn" type="button" class="bg-navy-900 hover:bg-navy-800 text-white text-xs font-semibold px-5 py-2.5 rounded-xl transition">
         Sign Out &amp; Switch Account
       </button>
     </div>
   </div>
 
-  <!-- MAIN APP SHELL -->
+  <!-- MAIN APP SHELL (SHARED PORTAL SHELL: TOP BAR + DESKTOP SIDEBAR + MOBILE BOTTOM BAR) -->
   <div id="app-shell" class="hidden min-h-screen flex flex-col">
-    <header class="bg-navy-900 text-white shadow-md sticky top-0 z-40">
-      <div class="max-w-7xl mx-auto px-4 sm:px-6 pt-3 pb-2 flex flex-wrap items-center justify-between gap-3">
-        <!-- Dual Official Logos + Title -->
-        <div class="flex items-center gap-3 min-w-0">
+    <!-- COMPACT TOP BAR -->
+    <header class="bg-navy-900 text-white shadow-sm sticky top-0 z-40 border-b border-white/10">
+      <div class="h-16 px-3 sm:px-5 flex items-center justify-between gap-3">
+        <!-- Left: Hamburger (mobile/tablet) + Brand Logos -->
+        <div class="flex items-center gap-2.5 sm:gap-3 min-w-0">
+          <button id="mobile-menu-btn" type="button" aria-label="Open navigation menu" aria-controls="mobile-drawer" aria-expanded="false" class="lg:hidden p-2 rounded-lg bg-white/10 hover:bg-white/20 text-white transition shrink-0">
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h16M4 18h16"/>
+            </svg>
+          </button>
           <div class="inline-flex items-center gap-1.5 bg-white rounded-xl px-2 py-1 shadow-sm shrink-0">
-            <img src="./sps-logo.png" alt="SPS Logo" class="h-7 sm:h-8 w-auto object-contain" />
-            <span class="w-px h-5 sm:h-6 bg-slate-200"></span>
-            <img src="./npcc-logo.png" alt="NPCC Logo" class="h-7 sm:h-8 w-auto object-contain" />
+            <img src="./sps-logo.png" alt="SPS Logo" class="h-7 w-auto object-contain" />
+            <span class="w-px h-5 bg-slate-200"></span>
+            <img src="./npcc-logo.png" alt="NPCC Logo" class="h-7 w-auto object-contain" />
           </div>
           <div class="min-w-0">
-            <div class="flex items-center gap-2">
-              <h1 class="font-extrabold text-sm sm:text-base tracking-tight leading-tight truncate">SPS NPCC Portal</h1>
-              <span class="hidden sm:inline-block text-[10px] font-bold px-1.5 py-0.5 rounded bg-gold-400/20 text-gold-400 border border-gold-400/30">v3.0</span>
-            </div>
+            <h1 class="font-extrabold text-sm sm:text-base tracking-tight leading-tight truncate">SPS NPCC</h1>
             <p id="user-subtitle" class="text-[11px] text-slate-300 truncate"></p>
           </div>
         </div>
 
-        <!-- Notifications, Admin Role Preview & Sign Out -->
+        <!-- Center: Role-Aware Top Quick Links (Desktop) -->
+        <nav id="top-quick-nav" aria-label="Quick navigation" class="hidden lg:flex items-center gap-1"></nav>
+
+        <!-- Right: Role Pill, Notifications, Admin Preview & Sign Out -->
         <div class="flex items-center gap-2 shrink-0">
+          <span id="role-badge-pill" class="hidden sm:inline-flex items-center px-2.5 py-1 rounded-full text-[11px] font-bold tracking-wide uppercase bg-white/10 text-gold-400 border border-white/15"></span>
+
           <!-- In-App Notification Bell -->
           <div id="notif-wrap" class="relative">
             <button id="notif-bell-btn" type="button" aria-label="Notifications" aria-haspopup="true" aria-expanded="false" class="relative p-2 rounded-lg bg-white/10 hover:bg-white/20 text-white transition flex items-center justify-center">
               <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true">
                 <path stroke-linecap="round" stroke-linejoin="round" d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9"/>
               </svg>
-              <span id="notif-badge" class="hidden absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full bg-red-500 text-white text-[10px] font-bold flex items-center justify-center shadow">0</span>
+              <span id="notif-badge" class="hidden absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full bg-brand-alert text-white text-[10px] font-bold flex items-center justify-center shadow">0</span>
             </button>
-            <div id="notif-dropdown" role="menu" aria-label="Notifications list" class="hidden fixed sm:absolute right-3 sm:right-0 top-14 sm:top-full sm:mt-2 w-[calc(100vw-1.5rem)] sm:w-96 max-w-md bg-white text-slate-900 rounded-2xl shadow-2xl border border-slate-200 overflow-hidden z-50">
+            <div id="notif-dropdown" role="menu" aria-label="Notifications list" class="hidden fixed sm:absolute right-3 sm:right-0 top-16 sm:top-full sm:mt-2 w-[calc(100vw-1.5rem)] sm:w-96 max-w-md bg-white text-slate-900 rounded-2xl shadow-2xl border border-slate-200 overflow-hidden z-50">
               <div class="bg-navy-900 text-white px-4 py-3 flex items-center justify-between gap-2">
                 <div class="flex items-center gap-2">
                   <span class="font-bold text-xs tracking-wide uppercase">Notifications</span>
-                  <span id="notif-header-count" class="text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-gold-400 text-navy-900">0</span>
+                  <span id="notif-header-count" class="text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-gold-500 text-navy-900">0</span>
                 </div>
                 <button id="notif-mark-all-btn" type="button" class="text-[11px] text-slate-300 hover:text-gold-400 font-semibold transition">Mark all read</button>
               </div>
@@ -151,32 +227,69 @@
               <div id="notif-list" class="max-h-[65vh] overflow-y-auto divide-y divide-slate-100"></div>
             </div>
           </div>
+
           <div id="preview-role-wrap" class="hidden items-center gap-1.5 bg-navy-800 border border-navy-700 rounded-lg px-2 py-1">
-            <label for="preview-role-select" class="text-[10px] font-bold uppercase text-gold-400">View As:</label>
-            <select id="preview-role-select" class="bg-navy-900 text-white text-xs font-semibold rounded px-1.5 py-0.5 border border-navy-700 focus:outline-none">
-              <option value="TO">Teacher Officer (TO)</option>
-              <option value="HO">Honorary Officer (HO)</option>
-              <option value="CI">Cadet Inspector (CI)</option>
-              <option value="CL">Cadet Leader (CL)</option>
+            <label for="preview-role-select" class="hidden md:inline text-[10px] font-bold uppercase text-gold-400">View As:</label>
+            <select id="preview-role-select" aria-label="Preview portal as role" class="bg-navy-900 text-white text-xs font-semibold rounded px-1.5 py-0.5 border border-navy-700 focus:outline-none">
+              <option value="TO">TO</option>
+              <option value="HO">HO</option>
+              <option value="CI">CI</option>
+              <option value="CL">CL</option>
               <option value="Cadet">Cadet</option>
             </select>
           </div>
+
           <button id="logout-btn" type="button" class="text-xs font-semibold bg-white/10 hover:bg-white/20 text-white px-3 py-1.5 rounded-lg transition">
             Sign Out
           </button>
         </div>
       </div>
-
-      <!-- Navigation Tabs (Wrapped cleanly on desktop/mobile so destinations are never hidden off-screen) -->
-      <div class="border-t border-navy-800">
-        <nav id="nav-tabs" aria-label="Main navigation" class="max-w-7xl mx-auto px-2 sm:px-6 py-1 flex flex-wrap items-center gap-1"></nav>
-      </div>
     </header>
 
-    <main id="main-content" class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-6" tabindex="-1"></main>
+    <!-- BODY: PERSISTENT LEFT SIDEBAR (DESKTOP) + MAIN CANVAS -->
+    <div class="flex-1 flex min-h-[calc(100vh-4rem)]">
+      <aside aria-label="Sidebar navigation" class="hidden lg:flex lg:flex-col w-60 shrink-0 bg-navy-900 text-white border-r border-white/10 sticky top-16 h-[calc(100vh-4rem)]">
+        <div class="px-4 pt-5 pb-3 border-b border-white/10">
+          <div class="text-[10px] font-bold uppercase tracking-widest text-gold-400">Navigation</div>
+          <div id="sidebar-role-title" class="text-xs font-semibold text-slate-300 mt-0.5 truncate"></div>
+        </div>
+        <nav id="nav-tabs" aria-label="Main navigation" class="flex-1 overflow-y-auto no-scrollbar p-3 space-y-1"></nav>
+        <div id="sidebar-footer" class="p-3 border-t border-white/10"></div>
+      </aside>
+
+      <main id="main-content" class="flex-1 min-w-0 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 pb-24 lg:pb-8" tabindex="-1"></main>
+    </div>
+
+    <!-- MOBILE / TABLET SLIDE-OVER DRAWER -->
+    <div id="mobile-drawer-backdrop" class="hidden lg:hidden fixed inset-0 bg-navy-950/60 backdrop-blur-[1px] z-50">
+      <div id="mobile-drawer" role="dialog" aria-modal="true" aria-label="Navigation menu" class="w-72 max-w-[85vw] h-full bg-navy-900 text-white shadow-2xl flex flex-col">
+        <div class="h-16 px-4 flex items-center justify-between border-b border-white/10 shrink-0">
+          <div class="flex items-center gap-2.5">
+            <div class="inline-flex items-center gap-1 bg-white rounded-lg px-1.5 py-1">
+              <img src="./sps-logo.png" alt="SPS Logo" class="h-6 w-auto object-contain" />
+              <span class="w-px h-4 bg-slate-200"></span>
+              <img src="./npcc-logo.png" alt="NPCC Logo" class="h-6 w-auto object-contain" />
+            </div>
+            <span class="font-extrabold text-sm tracking-tight">SPS NPCC</span>
+          </div>
+          <button id="mobile-drawer-close" type="button" aria-label="Close navigation menu" class="p-2 rounded-lg bg-white/10 hover:bg-white/20 text-white transition">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/>
+            </svg>
+          </button>
+        </div>
+        <nav id="mobile-nav-list" aria-label="Mobile navigation" class="flex-1 overflow-y-auto p-3 space-y-1"></nav>
+        <div id="mobile-drawer-footer" class="p-4 border-t border-white/10 text-xs text-slate-300"></div>
+      </div>
+    </div>
+
+    <!-- MOBILE PERSISTENT 4-ITEM BOTTOM BAR -->
+    <nav id="mobile-bottom-nav" aria-label="Mobile bottom navigation" class="lg:hidden fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur-md border-t border-slate-200 shadow-[0_-2px_10px_rgba(8,25,48,0.06)] pb-safe">
+      <div id="mobile-bottom-items" class="grid grid-cols-4 h-16 max-w-lg mx-auto"></div>
+    </nav>
   </div>
 
-  <!-- DOCUMENT / MEDIA PREVIEW MODAL (Accessible dialog with focus management) -->
+  <!-- DOCUMENT / MEDIA PREVIEW MODAL -->
   <div id="preview-modal" role="dialog" aria-modal="true" aria-labelledby="modal-title" class="hidden fixed inset-0 bg-black/75 z-50 flex items-center justify-center p-3 sm:p-6">
     <div class="bg-white rounded-2xl shadow-2xl w-full max-w-5xl h-[85vh] flex flex-col overflow-hidden">
       <div class="bg-navy-900 text-white px-5 py-3.5 flex items-center justify-between gap-3">
@@ -188,7 +301,7 @@
           <a id="modal-external-link" href="#" target="_blank" rel="noopener noreferrer" class="text-xs font-semibold bg-white/15 hover:bg-white/25 px-3 py-1.5 rounded-lg transition">
             Open ↗
           </a>
-          <button id="modal-close-btn" type="button" aria-label="Close preview modal" class="text-xs font-semibold bg-red-600 hover:bg-red-700 px-3 py-1.5 rounded-lg transition">
+          <button id="modal-close-btn" type="button" aria-label="Close preview modal" class="text-xs font-semibold bg-brand-alert hover:bg-red-800 px-3 py-1.5 rounded-lg transition">
             Close ✕
           </button>
         </div>
@@ -198,7 +311,7 @@
   </div>
 
   <!-- GLOBAL TOAST HOST -->
-  <div id="sps-toast-host" aria-live="polite" class="fixed bottom-5 right-5 z-[70] flex flex-col gap-2 max-w-sm pointer-events-none"></div>
+  <div id="sps-toast-host" aria-live="polite" class="fixed bottom-20 lg:bottom-5 right-4 lg:right-5 z-[70] flex flex-col gap-2 max-w-sm pointer-events-none"></div>
 
   <script type="module" src="./app.js"></script>
 </body>

@@ -1,7 +1,7 @@
 import { signInWithPopup, signOut, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-auth.js";
 import { doc, getDoc, setDoc, collection, getDocs, onSnapshot, query, orderBy, serverTimestamp } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
 
-import { auth, db, provider, state, ROLE_TABS, escapeHtml, formatSGD, getMillis, todayISO, getPendingActionItemsForRole, getUpcomingBirthdays, isTaskAssignedToUser, formatRankName, navigateTo, getNotificationsForUser, markNotifRead, markAllNotifsRead, isQuietHoursSGT, showToast } from "./core.js";
+import { auth, db, provider, state, ROLE_TABS, ROLE_META, getRoleMode, escapeHtml, formatSGD, getMillis, todayISO, getPendingActionItemsForRole, getUpcomingBirthdays, isTaskAssignedToUser, formatRankName, navigateTo, getNotificationsForUser, markNotifRead, markAllNotifsRead, isQuietHoursSGT, showToast } from "./core.js";
 import { renderHomePage } from "./home.js";
 import { renderSubmissionsHub, renderVettingHub } from "./vetting.js";
 import { renderScheduleAndHq } from "./schedule.js";
@@ -12,13 +12,61 @@ import { renderUniformPage } from "./uniform.js";
 import { renderSdpPage } from "./sdp.js";
 import { renderProfilesPage } from "./profiles.js";
 
-const ROLE_PURPOSE = {
-  TO: 'Command oversight, final UTN approvals, attendance & budget governance.',
-  HO: 'Unit oversight, vetting support, attendance, budget & cadet development.',
-  CI: 'Vet UTNs, Lesson Plans & Debrief Minutes; guide standards & profiles.',
-  CL: 'Submit UTNs, Lesson Plans & Debrief Minutes; execute squad training.',
-  Cadet: 'Check upcoming training, uniform readiness, Hard Skills & reflections.'
+// Clean monochrome SVG icons for navigation (Stage 1 Foundation)
+const NAV_ICONS = {
+  home: '<path stroke-linecap="round" stroke-linejoin="round" d="M3 10.5L12 3l9 7.5M5 9.5V20a1 1 0 001 1h4v-6h4v6h4a1 1 0 001-1V9.5"/>',
+  shield: '<path stroke-linecap="round" stroke-linejoin="round" d="M12 3l7 4v5c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V7l7-4z"/>',
+  checkSquare: '<path stroke-linecap="round" stroke-linejoin="round" d="M9 11l3 3 6-6M5 5h10a2 2 0 012 2v12a2 2 0 01-2 2H5a2 2 0 01-2-2V7a2 2 0 012-2z"/>',
+  checkCircle: '<path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"/>',
+  calendar: '<path stroke-linecap="round" stroke-linejoin="round" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/>',
+  clipboard: '<path stroke-linecap="round" stroke-linejoin="round" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2"/>',
+  users: '<path stroke-linecap="round" stroke-linejoin="round" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0z"/>',
+  message: '<path stroke-linecap="round" stroke-linejoin="round" d="M8 10h8M8 14h5m-9 6l2.5-3H19a2 2 0 002-2V6a2 2 0 00-2-2H5a2 2 0 00-2 2v9a2 2 0 002 2h1v3z"/>',
+  layers: '<path stroke-linecap="round" stroke-linejoin="round" d="M12 3l9 4.5-9 4.5-9-4.5L12 3zm0 9l9 4.5-9 4.5-9-4.5L12 12z"/>',
+  book: '<path stroke-linecap="round" stroke-linejoin="round" d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253"/>',
+  award: '<path stroke-linecap="round" stroke-linejoin="round" d="M12 15a5 5 0 100-10 5 5 0 000 10zm0 0l-3 6 3-1.5L15 21l-3-6z"/>',
+  upload: '<path stroke-linecap="round" stroke-linejoin="round" d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2M12 4v12m0-12l-4 4m4-4l4 4"/>',
+  settings: '<path stroke-linecap="round" stroke-linejoin="round" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"/><circle cx="12" cy="12" r="3"/>',
+  menu: '<path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h16M4 18h16"/>'
 };
+
+function renderIcon(key, cls = 'w-4 h-4') {
+  const path = NAV_ICONS[key] || NAV_ICONS.home;
+  return `<svg class="${cls} shrink-0" fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24" aria-hidden="true">${path}</svg>`;
+}
+
+// Mobile / Tablet Drawer Controls
+const mobileMenuBtn = document.getElementById('mobile-menu-btn');
+const mobileDrawerBackdrop = document.getElementById('mobile-drawer-backdrop');
+const mobileDrawerClose = document.getElementById('mobile-drawer-close');
+
+function openMobileDrawer() {
+  if (!mobileDrawerBackdrop) return;
+  mobileDrawerBackdrop.classList.remove('hidden');
+  mobileMenuBtn?.setAttribute('aria-expanded', 'true');
+  document.body.style.overflow = 'hidden';
+  mobileDrawerClose?.focus();
+}
+
+function closeMobileDrawer() {
+  if (!mobileDrawerBackdrop || mobileDrawerBackdrop.classList.contains('hidden')) return;
+  mobileDrawerBackdrop.classList.add('hidden');
+  mobileMenuBtn?.setAttribute('aria-expanded', 'false');
+  document.body.style.overflow = '';
+}
+
+mobileMenuBtn?.addEventListener('click', openMobileDrawer);
+mobileDrawerClose?.addEventListener('click', closeMobileDrawer);
+mobileDrawerBackdrop?.addEventListener('click', (e) => {
+  if (e.target === mobileDrawerBackdrop) closeMobileDrawer();
+});
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && mobileDrawerBackdrop && !mobileDrawerBackdrop.classList.contains('hidden')) {
+    closeMobileDrawer();
+    mobileMenuBtn?.focus();
+  }
+});
+
 
 let unsubscribes = [];
 
@@ -60,6 +108,7 @@ window.addEventListener('portal-navigate', (e) => {
   if (tab === 'ops' && opsSubTab) {
     state.opsSubTab = opsSubTab;
   }
+  closeMobileDrawer();
   renderNavAndContent();
   window.scrollTo({ top: 0, behavior: 'smooth' });
 });
@@ -91,6 +140,7 @@ const handleLogout = () => {
   const bb = document.getElementById('notif-bell-btn');
   dd?.classList.add('hidden');
   bb?.setAttribute('aria-expanded', 'false');
+  closeMobileDrawer();
   signOut(auth);
 };
 
@@ -246,10 +296,7 @@ onAuthStateChanged(auth, async (user) => {
     }
 
     state.activeRoleView = state.currentUserProfile.role;
-    const lvlStr = state.currentUserProfile.level && state.currentUserProfile.level !== 'N/A'
-      ? ` • ${state.currentUserProfile.level}` : '';
-    document.getElementById('user-subtitle').textContent =
-      `${formatRankName(state.currentUserProfile)} • ${state.currentUserProfile.role}${lvlStr}${state.currentUserProfile.isAdmin ? ' (Website Admin)' : ''}`;
+    document.getElementById('user-subtitle').textContent = formatRankName(state.currentUserProfile);
 
     const previewWrap = document.getElementById('preview-role-wrap');
     if (state.currentUserProfile.isAdmin) {
@@ -438,7 +485,7 @@ function startRealtimeListeners() {
 export function getVisibleTabs() {
   const tabs = [...(ROLE_TABS[state.activeRoleView] || ROLE_TABS.Cadet)];
   if (state.currentUserProfile?.isAdmin) {
-    tabs.push({ id: 'admin', label: '⚙️ Admin' });
+    tabs.push({ id: 'admin', label: 'Admin', icon: 'settings', group: 'System' });
   }
   return tabs;
 }
@@ -452,58 +499,210 @@ function getTabBadgeCount(tabId) {
     ).length;
     return actions.length + manualOpen;
   }
+  if (tabId === 'ops') {
+    const manualOpen = state.allTasks.filter(t =>
+      t.status !== 'Done' && isTaskAssignedToUser(t, state.activeRoleView, state.currentUserProfile)
+    ).length;
+    return manualOpen;
+  }
   if (tabId === 'submissions') return actions.filter(a => a.targetTab === 'submissions').length;
   return 0;
 }
 
-export function renderNavTabs() {
-  renderNotificationBell();
-  const navEl = document.getElementById('nav-tabs');
-  if (!navEl || !state.currentUserProfile) return;
-  const tabs = getVisibleTabs();
-  navEl.innerHTML = tabs.map(t => {
-    const badge = getTabBadgeCount(t.id);
-    const active = state.activeTab === t.id;
-    return `
-      <button type="button" data-tab="${t.id}" ${active ? 'aria-current="page"' : ''} class="tab-btn whitespace-nowrap px-3.5 py-2.5 text-xs font-semibold rounded-lg border-b-2 transition flex items-center gap-1.5 ${
-        active
-          ? 'border-gold-400 text-gold-400 bg-white/5'
-          : 'border-transparent text-slate-300 hover:text-white hover:bg-white/5'
-      }">
-        <span>${t.label}</span>
-        ${badge > 0 ? `<span class="text-[10px] font-bold px-1.5 py-0.2 rounded-full bg-red-500 text-white" aria-label="${badge} pending">${badge}</span>` : ''}
-      </button>
-    `;
-  }).join('');
-
-  navEl.querySelectorAll('.tab-btn').forEach(btn => {
-    btn.addEventListener('click', () => {
-      state.activeTab = btn.dataset.tab;
-      renderNavAndContent();
-    });
+function buildGroupedNavHtml(tabs) {
+  const groups = [];
+  const seen = new Map();
+  tabs.forEach(t => {
+    const g = t.group || 'General';
+    if (!seen.has(g)) {
+      const bucket = { name: g, items: [] };
+      seen.set(g, bucket);
+      groups.push(bucket);
+    }
+    seen.get(g).items.push(t);
   });
+
+  return groups.map((grp, gIdx) => `
+    <div class="${gIdx > 0 ? 'pt-3 mt-2 border-t border-white/10' : ''}">
+      <div class="px-3 pb-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-400/90">${escapeHtml(grp.name)}</div>
+      <div class="space-y-0.5">
+        ${grp.items.map(t => {
+          const badge = getTabBadgeCount(t.id);
+          const active = state.activeTab === t.id;
+          return `
+            <button type="button" data-tab="${t.id}" ${active ? 'aria-current="page"' : ''} class="tab-btn w-full flex items-center justify-between gap-2.5 px-3 py-2.5 rounded-xl text-xs font-semibold transition ${
+              active
+                ? 'bg-brand-green text-white shadow-sm'
+                : 'text-slate-300 hover:text-white hover:bg-white/10'
+            }">
+              <span class="flex items-center gap-2.5 min-w-0">
+                ${renderIcon(t.icon, `w-4 h-4 ${active ? 'text-white' : 'text-slate-400'}`)}
+                <span class="truncate">${escapeHtml(t.label)}</span>
+              </span>
+              ${badge > 0 ? `<span class="text-[10px] font-bold px-1.5 py-0.5 rounded-full ${active ? 'bg-white text-brand-green' : 'bg-brand-alert text-white'} shrink-0" aria-label="${badge} pending">${badge}</span>` : ''}
+            </button>
+          `;
+        }).join('')}
+      </div>
+    </div>
+  `).join('');
 }
 
-function renderRolePurposeStrip(main) {
-  const existing = document.getElementById('role-purpose-strip');
-  if (existing) existing.remove();
-  const purpose = ROLE_PURPOSE[state.activeRoleView];
-  if (!purpose || !main) return;
-  const strip = document.createElement('div');
-  strip.id = 'role-purpose-strip';
-  strip.className = 'max-w-7xl w-full mx-auto px-4 sm:px-6 pt-4';
-  strip.innerHTML = `
-    <div class="bg-white/80 border border-slate-200 rounded-xl px-4 py-2 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600">
-      <div><strong class="text-navy-900">${escapeHtml(state.activeRoleView)} Focus:</strong> ${escapeHtml(purpose)}</div>
-      <span class="text-[10px] font-bold uppercase tracking-wider text-slate-400">SPS NPCC v3.0</span>
+function getTopQuickLinks(role) {
+  const mode = getRoleMode(role);
+  if (mode === 'workspace') {
+    if (role === 'CI') {
+      return [
+        { id: 'home', label: 'Home' },
+        { id: 'vetting', label: 'Vetting' },
+        { id: 'tasks', label: 'Operations' },
+        { id: 'hardskills', label: 'Resources' }
+      ];
+    }
+    return [
+      { id: 'home', label: 'Home' },
+      { id: 'overview', label: 'Command' },
+      { id: 'ops', label: 'Operations' },
+      { id: 'hardskills', label: 'Resources' }
+    ];
+  }
+  if (role === 'CL') {
+    return [
+      { id: 'home', label: 'Home' },
+      { id: 'submissions', label: 'Submissions' },
+      { id: 'schedule', label: 'Schedule' },
+      { id: 'hardskills', label: 'Hard Skills' }
+    ];
+  }
+  return [
+    { id: 'home', label: 'Home' },
+    { id: 'schedule', label: 'Schedule' },
+    { id: 'uniform', label: 'Uniform' },
+    { id: 'hardskills', label: 'Hard Skills' }
+  ];
+}
+
+export function renderNavTabs() {
+  renderNotificationBell();
+  const profile = state.currentUserProfile;
+  if (!profile) return;
+
+  const role = state.activeRoleView || profile.role;
+  const meta = ROLE_META[role] || ROLE_META.Cadet;
+  const tabs = getVisibleTabs();
+  const isCommand = ['TO', 'HO'].includes(role);
+
+  const rolePill = document.getElementById('role-badge-pill');
+  if (rolePill) {
+    rolePill.textContent = meta.short;
+    rolePill.className = `hidden sm:inline-flex items-center px-2.5 py-1 rounded-full text-[11px] font-bold tracking-wide uppercase border ${
+      meta.mode === 'immersive'
+        ? 'bg-brand-green/25 text-emerald-200 border-brand-green/60'
+        : 'bg-gold-500/15 text-gold-400 border-gold-500/40'
+    }`;
+  }
+  const sbTitle = document.getElementById('sidebar-role-title');
+  if (sbTitle) sbTitle.textContent = meta.tagline;
+
+  const lvlStr = profile.level && profile.level !== 'N/A' ? ` • ${profile.level}` : '';
+  const footerHtml = `
+    <div class="rounded-xl bg-white/5 border border-white/10 px-3 py-2.5">
+      <div class="text-xs font-bold text-white truncate">${escapeHtml(formatRankName(profile))}</div>
+      <div class="text-[11px] text-slate-400 truncate">${escapeHtml(meta.label)}${escapeHtml(lvlStr)}</div>
     </div>
   `;
-  main.parentNode.insertBefore(strip, main);
+  const sbFooter = document.getElementById('sidebar-footer');
+  if (sbFooter) sbFooter.innerHTML = footerHtml;
+  const mbFooter = document.getElementById('mobile-drawer-footer');
+  if (mbFooter) mbFooter.innerHTML = footerHtml;
+
+  const navHtml = buildGroupedNavHtml(tabs);
+  const navEl = document.getElementById('nav-tabs');
+  if (navEl) navEl.innerHTML = navHtml;
+  const mobileNavEl = document.getElementById('mobile-nav-list');
+  if (mobileNavEl) mobileNavEl.innerHTML = navHtml;
+
+  document.querySelectorAll('#nav-tabs .tab-btn, #mobile-nav-list .tab-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      state.activeTab = btn.dataset.tab;
+      closeMobileDrawer();
+      renderNavAndContent();
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    });
+  });
+
+  const topNav = document.getElementById('top-quick-nav');
+  if (topNav) {
+    const quick = getTopQuickLinks(role);
+    topNav.innerHTML = quick.map(q => {
+      const active = state.activeTab === q.id;
+      return `
+        <button type="button" data-qtab="${q.id}" ${active ? 'aria-current="page"' : ''} class="top-q-btn px-3 py-1.5 rounded-lg text-xs font-semibold transition ${
+          active ? 'text-gold-400 bg-white/10' : 'text-slate-300 hover:text-white hover:bg-white/5'
+        }">${escapeHtml(q.label)}</button>
+      `;
+    }).join('');
+    topNav.querySelectorAll('.top-q-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        state.activeTab = btn.dataset.qtab;
+        renderNavAndContent();
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      });
+    });
+  }
+
+  const bottomEl = document.getElementById('mobile-bottom-items');
+  if (bottomEl) {
+    const tasksTarget = isCommand ? 'ops' : 'tasks';
+    const tasksBadge = isCommand ? getTabBadgeCount('ops') : getTabBadgeCount('tasks');
+    const isTasksActive = isCommand
+      ? (state.activeTab === 'ops' && state.opsSubTab === 'tasks')
+      : state.activeTab === 'tasks';
+    const isHomeActive = state.activeTab === 'home';
+    const isSchedActive = state.activeTab === 'schedule';
+
+    const btnCls = (active) => `flex flex-col items-center justify-center gap-0.5 text-[11px] font-semibold transition relative ${
+      active ? 'text-brand-green' : 'text-slate-500 hover:text-navy-900'
+    }`;
+
+    bottomEl.innerHTML = `
+      <button type="button" data-btab="home" class="mb-tab-btn ${btnCls(isHomeActive)}" ${isHomeActive ? 'aria-current="page"' : ''}>
+        ${renderIcon('home', 'w-5 h-5')}
+        <span>Home</span>
+      </button>
+      <button type="button" data-btab="${tasksTarget}" data-bops="tasks" class="mb-tab-btn ${btnCls(isTasksActive)}" ${isTasksActive ? 'aria-current="page"' : ''}>
+        <span class="relative">
+          ${renderIcon('checkCircle', 'w-5 h-5')}
+          ${tasksBadge > 0 ? `<span class="absolute -top-1 -right-2 min-w-[14px] h-3.5 px-1 rounded-full bg-brand-alert text-white text-[9px] font-bold flex items-center justify-center">${tasksBadge > 99 ? '99+' : tasksBadge}</span>` : ''}
+        </span>
+        <span>Tasks</span>
+      </button>
+      <button type="button" data-btab="schedule" class="mb-tab-btn ${btnCls(isSchedActive)}" ${isSchedActive ? 'aria-current="page"' : ''}>
+        ${renderIcon('calendar', 'w-5 h-5')}
+        <span>Schedule</span>
+      </button>
+      <button type="button" id="mb-more-btn" class="${btnCls(false)}" aria-label="Open full navigation menu">
+        ${renderIcon('menu', 'w-5 h-5')}
+        <span>More</span>
+      </button>
+    `;
+
+    bottomEl.querySelectorAll('.mb-tab-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        state.activeTab = btn.dataset.btab;
+        if (btn.dataset.btab === 'ops' && btn.dataset.bops) {
+          state.opsSubTab = btn.dataset.bops;
+        }
+        renderNavAndContent();
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      });
+    });
+    document.getElementById('mb-more-btn')?.addEventListener('click', openMobileDrawer);
+  }
 }
 
 export function renderNavAndContent() {
   renderNavTabs();
-  renderRolePurposeStrip(document.getElementById('main-content'));
   renderContent();
 }
 

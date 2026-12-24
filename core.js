@@ -70,49 +70,71 @@ export const state = {
   budgetCatFilter: 'All'
 };
 
-// Navigation Tabs (Home is the welcoming default landing page for everyone)
-const COMMAND_TABS = [
-  { id: 'home', label: '🏠 Home' },
-  { id: 'overview', label: 'Overview' },
-  { id: 'vetting', label: 'Vetting & Approvals' },
-  { id: 'schedule', label: 'Schedule & HQ' },
-  { id: 'ops', label: 'Admin & Ops' },
-  { id: 'reflections', label: 'Reflections' },
-  { id: 'hardskills', label: 'Hard Skills' },
-  { id: 'uniform', label: '👔 Uniform' },
-  { id: 'sdp', label: '📅 SDP' },
-  { id: 'profiles', label: '👤 Profiles' }
-];
+// Design System Metadata & Role Modes (Blueprint Stage 1)
+export const ROLE_META = {
+  TO: { label: 'Teacher Officer', short: 'TO', mode: 'workspace', tagline: 'Oversight & Approvals' },
+  HO: { label: 'Honorary Officer', short: 'HO', mode: 'workspace', tagline: 'Unit Command Centre' },
+  CI: { label: 'Cadet Inspector', short: 'CI', mode: 'workspace', tagline: 'Inspection & Vetting' },
+  CL: { label: 'Cadet Leader', short: 'CL', mode: 'immersive', tagline: 'Squad Leadership' },
+  Cadet: { label: 'Cadet', short: 'CADET', mode: 'immersive', tagline: 'Serve • Learn • Lead' }
+};
 
+export function getRoleMode(role) {
+  return ROLE_META[role]?.mode || 'immersive';
+}
+
+// Grouped Navigation Tabs (Clean labels + icon keys for sidebar & mobile drawer)
 export const ROLE_TABS = {
-  TO: [...COMMAND_TABS],
-  HO: [...COMMAND_TABS],
+  TO: [
+    { id: 'home', label: 'Home', icon: 'home', group: 'Primary' },
+    { id: 'overview', label: 'Oversight', icon: 'shield', group: 'Primary' },
+    { id: 'vetting', label: 'Approvals', icon: 'checkSquare', group: 'Operations' },
+    { id: 'schedule', label: 'Schedule & HQ', icon: 'calendar', group: 'Operations' },
+    { id: 'ops', label: 'Admin & Ops', icon: 'clipboard', group: 'Operations' },
+    { id: 'profiles', label: 'Profiles', icon: 'users', group: 'Unit' },
+    { id: 'reflections', label: 'Reflections', icon: 'message', group: 'Unit' },
+    { id: 'sdp', label: 'SDP', icon: 'layers', group: 'Training' },
+    { id: 'hardskills', label: 'Hard Skills', icon: 'book', group: 'Training' },
+    { id: 'uniform', label: 'Uniform Guide', icon: 'award', group: 'Training' }
+  ],
+  HO: [
+    { id: 'home', label: 'Home', icon: 'home', group: 'Primary' },
+    { id: 'overview', label: 'Command Centre', icon: 'shield', group: 'Primary' },
+    { id: 'vetting', label: 'Vetting Queue', icon: 'checkSquare', group: 'Operations' },
+    { id: 'schedule', label: 'Schedule & HQ', icon: 'calendar', group: 'Operations' },
+    { id: 'ops', label: 'Admin & Ops', icon: 'clipboard', group: 'Operations' },
+    { id: 'profiles', label: 'Profiles', icon: 'users', group: 'Unit' },
+    { id: 'reflections', label: 'Reflections', icon: 'message', group: 'Unit' },
+    { id: 'sdp', label: 'SDP', icon: 'layers', group: 'Training' },
+    { id: 'hardskills', label: 'Hard Skills', icon: 'book', group: 'Training' },
+    { id: 'uniform', label: 'Uniform Guide', icon: 'award', group: 'Training' }
+  ],
   CI: [
-    { id: 'home', label: '🏠 Home' },
-    { id: 'vetting', label: 'Vetting Queue' },
-    { id: 'schedule', label: 'Schedule & HQ' },
-    { id: 'tasks', label: 'My Tasks' },
-    { id: 'reflections', label: 'Reflections' },
-    { id: 'hardskills', label: 'Hard Skills' },
-    { id: 'uniform', label: '👔 Uniform' },
-    { id: 'sdp', label: '📅 SDP' },
-    { id: 'profiles', label: '👤 Profiles' }
+    { id: 'home', label: 'Home', icon: 'home', group: 'Primary' },
+    { id: 'vetting', label: 'Vetting Queue', icon: 'checkSquare', group: 'Operations' },
+    { id: 'schedule', label: 'Schedule & HQ', icon: 'calendar', group: 'Operations' },
+    { id: 'tasks', label: 'My Tasks', icon: 'checkCircle', group: 'Operations' },
+    { id: 'profiles', label: 'Profiles', icon: 'users', group: 'Unit' },
+    { id: 'reflections', label: 'Reflections', icon: 'message', group: 'Unit' },
+    { id: 'sdp', label: 'SDP', icon: 'layers', group: 'Training' },
+    { id: 'hardskills', label: 'Hard Skills', icon: 'book', group: 'Training' },
+    { id: 'uniform', label: 'Uniform Guide', icon: 'award', group: 'Training' }
   ],
   CL: [
-    { id: 'home', label: '🏠 Home' },
-    { id: 'submissions', label: 'Submissions' },
-    { id: 'schedule', label: 'Schedule & HQ' },
-    { id: 'tasks', label: 'My Tasks' },
-    { id: 'hardskills', label: 'Hard Skills' },
-    { id: 'uniform', label: '👔 Uniform' }
+    { id: 'home', label: 'Home', icon: 'home', group: 'Primary' },
+    { id: 'submissions', label: 'Submissions', icon: 'upload', group: 'Leadership' },
+    { id: 'tasks', label: 'My Tasks', icon: 'checkCircle', group: 'Leadership' },
+    { id: 'schedule', label: 'Schedule & HQ', icon: 'calendar', group: 'Training' },
+    { id: 'hardskills', label: 'Hard Skills', icon: 'book', group: 'Training' },
+    { id: 'uniform', label: 'Uniform Guide', icon: 'award', group: 'Training' }
   ],
   Cadet: [
-    { id: 'home', label: '🏠 Home' },
-    { id: 'uniform', label: '👔 Uniform' },
-    { id: 'hardskills', label: 'Hard Skills' },
-    { id: 'schedule', label: 'Schedule & HQ' },
-    { id: 'tasks', label: 'My Tasks' },
-    { id: 'reflections', label: 'Reflections' }
+    { id: 'home', label: 'Home', icon: 'home', group: 'Primary' },
+    { id: 'tasks', label: 'My Tasks', icon: 'checkCircle', group: 'Primary' },
+    { id: 'schedule', label: 'Schedule & HQ', icon: 'calendar', group: 'Training' },
+    { id: 'uniform', label: 'Uniform Guide', icon: 'award', group: 'Training' },
+    { id: 'hardskills', label: 'Hard Skills', icon: 'book', group: 'Training' },
+    { id: 'reflections', label: 'Reflections', icon: 'message', group: 'Community' }
   ]
 };
 
@@ -309,9 +331,9 @@ export function getUpcomingBirthdays(users = [], windowDays = 60) {
     const month = Number(match[1]) - 1;
     const day = Number(match[2]);
 
-    let nextUTC = Date.UTC(now.getFullYear(), month, day);
+    let nextUTC = Date.UTC(sgtYear, month, day);
     if (nextUTC < todayUTC) {
-      nextUTC = Date.UTC(now.getFullYear() + 1, month, day);
+      nextUTC = Date.UTC(sgtYear + 1, month, day);
     }
     const diffDays = Math.round((nextUTC - todayUTC) / 86400000);
     if (diffDays <= windowDays) {
@@ -684,21 +706,36 @@ export function getOversightItemsForCommand(roleView) {
 const modal = document.getElementById('preview-modal');
 const modalIframe = document.getElementById('modal-iframe');
 
+let lastPreviewTrigger = null;
+
 export function openPreviewModal(title, meta, url) {
+  lastPreviewTrigger = document.activeElement;
   document.getElementById('modal-title').textContent = title;
   document.getElementById('modal-meta').textContent = meta;
   document.getElementById('modal-external-link').href = url;
   modalIframe.src = getEmbedUrl(url);
   modal.classList.remove('hidden');
+  document.getElementById('modal-close-btn')?.focus();
 }
 
 export function closePreviewModal() {
+  if (modal.classList.contains('hidden')) return;
   modal.classList.add('hidden');
   modalIframe.src = '';
+  if (lastPreviewTrigger && typeof lastPreviewTrigger.focus === 'function') {
+    lastPreviewTrigger.focus();
+  }
+  lastPreviewTrigger = null;
 }
 
 document.getElementById('modal-close-btn').addEventListener('click', closePreviewModal);
 modal.addEventListener('click', (e) => { if (e.target === modal) closePreviewModal(); });
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && !modal.classList.contains('hidden')) {
+    e.preventDefault();
+    closePreviewModal();
+  }
+});
 
 
 // ==========================================
@@ -1409,9 +1446,9 @@ export function showToast(message, type = 'success') {
     document.body.appendChild(host);
   }
   const tones = {
-    success: 'bg-emerald-900 text-white border-emerald-500',
-    error: 'bg-red-900 text-white border-red-500',
-    info: 'bg-navy-900 text-gold-400 border-gold-400/50'
+    success: 'bg-brand-green text-white border-emerald-400/40',
+    error: 'bg-brand-alert text-white border-red-300/40',
+    info: 'bg-navy-900 text-gold-400 border-gold-500/40'
   };
   const toast = document.createElement('div');
   toast.className = `pointer-events-auto border rounded-xl px-4 py-2.5 text-xs font-semibold shadow-lg transition-opacity ${tones[type] || tones.info}`;
