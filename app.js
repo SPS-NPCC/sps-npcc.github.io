@@ -3,6 +3,7 @@ import { doc, getDoc, setDoc, collection, getDocs, onSnapshot, query, orderBy, s
 
 import { auth, db, provider, state, ROLE_TABS, ROLE_META, getRoleMode, escapeHtml, formatSGD, getMillis, todayISO, getPendingActionItemsForRole, getUpcomingBirthdays, isTaskAssignedToUser, formatRankName, navigateTo, getNotificationsForUser, markNotifRead, markAllNotifsRead, isQuietHoursSGT, showToast } from "./core.js";
 import { renderHomePage } from "./home.js";
+import { renderCadetDashboard, renderCLDashboard } from "./dashboard.js";
 import { renderSubmissionsHub, renderVettingHub } from "./vetting.js";
 import { renderScheduleAndHq } from "./schedule.js";
 import { renderOpsHub, renderTaskManager } from "./ops.js";
@@ -27,7 +28,8 @@ const NAV_ICONS = {
   award: '<path stroke-linecap="round" stroke-linejoin="round" d="M12 15a5 5 0 100-10 5 5 0 000 10zm0 0l-3 6 3-1.5L15 21l-3-6z"/>',
   upload: '<path stroke-linecap="round" stroke-linejoin="round" d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2M12 4v12m0-12l-4 4m4-4l4 4"/>',
   settings: '<path stroke-linecap="round" stroke-linejoin="round" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"/><circle cx="12" cy="12" r="3"/>',
-  menu: '<path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h16M4 18h16"/>'
+  menu: '<path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h16M4 18h16"/>',
+  sparkles: '<path stroke-linecap="round" stroke-linejoin="round" d="M5 3v4M3 5h4M6 17v4m-2-2h4m5-16l2.286 6.857L21 12l-5.714 2.143L13 21l-2.286-6.857L5 12l5.714-2.143L13 3z"/>'
 };
 
 function renderIcon(key, cls = 'w-4 h-4') {
@@ -333,14 +335,14 @@ function startRealtimeListeners() {
   unsubscribes.push(
     onSnapshot(collection(db, 'cadetProfiles'), (snap) => {
       state.allProfiles = snap.docs.map(d => ({ id: d.id, ...d.data() }));
-      if (state.activeTab === 'home') renderContent();
+      if (['home', 'unithub'].includes(state.activeTab)) renderContent();
     }, onErr('cadetProfiles'))
   );
 
   unsubscribes.push(
     onSnapshot(query(collection(db, 'shoutouts'), orderBy('createdAt', 'desc')), (snap) => {
       state.allShoutouts = snap.docs.map(d => ({ id: d.id, ...d.data() }));
-      if (state.activeTab === 'home') renderContent();
+      if (['home', 'unithub'].includes(state.activeTab)) renderContent();
     }, onErr('shoutouts'))
   );
 
@@ -349,7 +351,7 @@ function startRealtimeListeners() {
       if (snap.exists()) {
         state.unitHome = { ...state.unitHome, ...snap.data() };
         renderNotificationBell();
-        if (state.activeTab === 'home') renderContent();
+        if (['home', 'unithub'].includes(state.activeTab)) renderContent();
       }
     }, onErr('unitHome'))
   );
@@ -358,7 +360,7 @@ function startRealtimeListeners() {
     onSnapshot(collection(db, 'pollVotes'), (snap) => {
       state.allPollVotes = snap.docs.map(d => ({ id: d.id, ...d.data() }));
       renderNotificationBell();
-      if (state.activeTab === 'home') renderContent();
+      if (['home', 'unithub'].includes(state.activeTab)) renderContent();
     }, onErr('pollVotes'))
   );
 
@@ -373,7 +375,7 @@ function startRealtimeListeners() {
   unsubscribes.push(
     onSnapshot(query(collection(db, 'reflections'), orderBy('createdAt', 'desc')), (snap) => {
       state.allReflections = snap.docs.map(d => ({ id: d.id, ...d.data() }));
-      if (['reflections', 'tasks', 'overview'].includes(state.activeTab)) renderContent();
+      if (['home', 'reflections', 'tasks', 'overview'].includes(state.activeTab)) renderContent();
     }, onErr('reflections'))
   );
 
@@ -383,7 +385,7 @@ function startRealtimeListeners() {
         .map(d => ({ id: d.id, ...d.data() }))
         .sort((a, b) => (a.dueDate || '9999-12-31').localeCompare(b.dueDate || '9999-12-31'));
       renderNavTabs();
-      if (['reflections', 'tasks', 'overview'].includes(state.activeTab)) renderContent();
+      if (['home', 'reflections', 'tasks', 'overview'].includes(state.activeTab)) renderContent();
     }, onErr('reflectionPrompts'))
   );
 
@@ -393,7 +395,7 @@ function startRealtimeListeners() {
         .map(d => ({ id: d.id, ...d.data() }))
         .sort((a, b) => getMillis(b.updatedAt || b.createdAt) - getMillis(a.updatedAt || a.createdAt));
       renderNavTabs();
-      if (['submissions', 'vetting', 'tasks', 'ops', 'overview'].includes(state.activeTab)) renderContent();
+      if (['home', 'submissions', 'vetting', 'tasks', 'ops', 'overview'].includes(state.activeTab)) renderContent();
     }, onErr('lessonPlans'))
   );
 
@@ -403,7 +405,7 @@ function startRealtimeListeners() {
         .map(d => ({ id: d.id, ...d.data() }))
         .sort((a, b) => (b.trainingDate || '').localeCompare(a.trainingDate || ''));
       renderNavTabs();
-      if (['submissions', 'vetting', 'schedule', 'tasks', 'ops', 'overview'].includes(state.activeTab)) renderContent();
+      if (['home', 'submissions', 'vetting', 'schedule', 'tasks', 'ops', 'overview'].includes(state.activeTab)) renderContent();
     }, onErr('trainingNotices'))
   );
 
@@ -413,7 +415,7 @@ function startRealtimeListeners() {
         .map(d => ({ id: d.id, ...d.data() }))
         .sort((a, b) => (b.trainingDate || '').localeCompare(a.trainingDate || '') || getMillis(b.createdAt) - getMillis(a.createdAt));
       renderNavTabs();
-      if (['submissions', 'vetting', 'schedule', 'tasks', 'ops', 'overview'].includes(state.activeTab)) renderContent();
+      if (['home', 'submissions', 'vetting', 'schedule', 'tasks', 'ops', 'overview'].includes(state.activeTab)) renderContent();
     }, onErr('debriefMinutes'))
   );
 
@@ -569,15 +571,15 @@ function getTopQuickLinks(role) {
   if (role === 'CL') {
     return [
       { id: 'home', label: 'Home' },
+      { id: 'unithub', label: 'Unit Hub' },
       { id: 'submissions', label: 'Submissions' },
-      { id: 'schedule', label: 'Schedule' },
-      { id: 'hardskills', label: 'Hard Skills' }
+      { id: 'schedule', label: 'Schedule' }
     ];
   }
   return [
     { id: 'home', label: 'Home' },
+    { id: 'unithub', label: 'Unit Hub' },
     { id: 'schedule', label: 'Schedule' },
-    { id: 'uniform', label: 'Uniform' },
     { id: 'hardskills', label: 'Hard Skills' }
   ];
 }
@@ -709,7 +711,11 @@ export function renderNavAndContent() {
 export function renderContent() {
   const main = document.getElementById('main-content');
   switch (state.activeTab) {
-    case 'home': return renderHomePage(main);
+    case 'home':
+      if (state.activeRoleView === 'Cadet') return renderCadetDashboard(main);
+      if (state.activeRoleView === 'CL') return renderCLDashboard(main);
+      return renderHomePage(main);
+    case 'unithub': return renderHomePage(main);
     case 'overview': return renderCommandOverview(main);
     case 'vetting': return renderVettingHub(main);
     case 'submissions': return renderSubmissionsHub(main);

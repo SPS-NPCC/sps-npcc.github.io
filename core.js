@@ -122,6 +122,7 @@ export const ROLE_TABS = {
   ],
   CL: [
     { id: 'home', label: 'Home', icon: 'home', group: 'Primary' },
+    { id: 'unithub', label: 'Unit Hub', icon: 'sparkles', group: 'Primary' },
     { id: 'submissions', label: 'Submissions', icon: 'upload', group: 'Leadership' },
     { id: 'tasks', label: 'My Tasks', icon: 'checkCircle', group: 'Leadership' },
     { id: 'schedule', label: 'Schedule & HQ', icon: 'calendar', group: 'Training' },
@@ -130,6 +131,7 @@ export const ROLE_TABS = {
   ],
   Cadet: [
     { id: 'home', label: 'Home', icon: 'home', group: 'Primary' },
+    { id: 'unithub', label: 'Unit Hub', icon: 'sparkles', group: 'Primary' },
     { id: 'tasks', label: 'My Tasks', icon: 'checkCircle', group: 'Primary' },
     { id: 'schedule', label: 'Schedule & HQ', icon: 'calendar', group: 'Training' },
     { id: 'uniform', label: 'Uniform Guide', icon: 'award', group: 'Training' },
@@ -1380,10 +1382,10 @@ export function getNotificationsForUser(roleView, profile) {
       icon: '📊',
       urgent: false,
       title: `New Unit Poll: ${poll.question}`,
-      meta: hasVoted ? '✓ You have voted • View results on Home' : `By ${poll.createdBy || 'Instructor'} • Tap to vote`,
+      meta: hasVoted ? '✓ You have voted • View results in Unit Hub' : `By ${poll.createdBy || 'Instructor'} • Tap to vote`,
       ts: pollMs,
       read: hasVoted || readSet.has(`poll_${poll.id}`),
-      nav: { tab: 'home' }
+      nav: { tab: ['Cadet', 'CL'].includes(roleView) ? 'unithub' : 'home' }
     });
   }
 
