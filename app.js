@@ -251,9 +251,17 @@ export function renderNotificationBell() {
 document.getElementById('logout-btn').addEventListener('click', handleLogout);
 document.getElementById('pending-logout-btn').addEventListener('click', handleLogout);
 
+
+function applyRoleOpsDefault(role) {
+  if (role === 'HO') state.opsSubTab = 'tasks';
+  else if (role === 'TO') state.opsSubTab = 'budget';
+  else state.opsSubTab = 'attendance';
+}
+
 // Admin Role Preview Switcher
 document.getElementById('preview-role-select').addEventListener('change', (e) => {
   state.activeRoleView = e.target.value;
+  applyRoleOpsDefault(state.activeRoleView);
   state.activeTab = getVisibleTabs()[0].id;
   renderNavAndContent();
   renderNotificationBell();
@@ -298,6 +306,7 @@ onAuthStateChanged(auth, async (user) => {
     }
 
     state.activeRoleView = state.currentUserProfile.role;
+    applyRoleOpsDefault(state.activeRoleView);
     document.getElementById('user-subtitle').textContent = formatRankName(state.currentUserProfile);
 
     const previewWrap = document.getElementById('preview-role-wrap');
@@ -439,7 +448,8 @@ function startRealtimeListeners() {
     }, onErr('hqActivities'))
   );
 
-  if (isCommand || role === 'CI') {
+  const canAttendance = isCommand || ['CI', 'CL'].includes(role);
+  if (canAttendance) {
     unsubscribes.push(
       onSnapshot(collection(db, 'attendance'), (snap) => {
         state.allAttendance = snap.docs
@@ -455,6 +465,7 @@ function startRealtimeListeners() {
       }, onErr('attendance'))
     );
 
+  if (isCommand) {
     unsubscribes.push(
       onSnapshot(collection(db, 'budgetItems'), (snap) => {
         state.allBudgetItems = snap.docs
@@ -473,8 +484,9 @@ function startRealtimeListeners() {
       }, onErr('unitBudget'))
     );
   }
+  }
 
-  if (isCommand || role === 'CI') {
+  if (isCommand || ['CI', 'CL'].includes(role)) {
     unsubscribes.push(
       onSnapshot(collection(db, 'users'), (snap) => {
         state.allUsers = snap.docs.map(d => ({ email: d.id, ...d.data() }));
@@ -721,7 +733,11 @@ export function renderContent() {
     case 'vetting': return renderVettingHub(main);
     case 'submissions': return renderSubmissionsHub(main);
     case 'schedule': return renderScheduleAndHq(main);
-    case 'ops': return renderOpsHub(main);
+    case 'ops':
+      if (['TO', 'HO', 'CI', 'CL'].includes(state.activeRoleView) || state.currentUserProfile?.isAdmin) {
+        return renderOpsHub(main);
+      }
+      return renderTaskManager(main);
     case 'tasks': return renderTaskManager(main);
     case 'hardskills': return renderHardSkillsHub(main);
     case 'uniform': return renderUniformPage(main);

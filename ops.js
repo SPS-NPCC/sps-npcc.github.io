@@ -6,27 +6,55 @@ let editingTaskId = null;
 // ==========================================
 // COMBINED ADMIN & OPS HUB (TO / HO)
 // ==========================================
+function getOpsTabsForRole(roleView, myActionCount) {
+  const tabsById = {
+    attendance: { id: 'attendance', label: 'Attendance' },
+    budget: { id: 'budget', label: 'Budget' },
+    tasks: { id: 'tasks', label: `Task Manager${myActionCount > 0 ? ` (${myActionCount})` : ''}` }
+  };
+
+  if (roleView === 'HO') {
+    return [tabsById.tasks, tabsById.budget, tabsById.attendance];
+  }
+  if (roleView === 'TO') {
+    return [tabsById.budget, tabsById.tasks, tabsById.attendance];
+  }
+  if (['CI', 'CL'].includes(roleView)) {
+    return [tabsById.attendance];
+  }
+  return [tabsById.attendance, tabsById.budget, tabsById.tasks];
+}
+
 export function renderOpsHub(container) {
-  const myActionCount = getPendingActionItemsForRole(state.activeRoleView, state.currentUserProfile?.email).length;
+  const roleView = state.activeRoleView;
+  const isCommand = ['TO', 'HO'].includes(roleView) || !!state.currentUserProfile?.isAdmin;
+  const myActionCount = getPendingActionItemsForRole(roleView, state.currentUserProfile?.email).length;
+  const opsTabs = getOpsTabsForRole(roleView, myActionCount);
+
+  if (!opsTabs.some(t => t.id === state.opsSubTab)) {
+    state.opsSubTab = opsTabs[0].id;
+  }
 
   container.innerHTML = `
     <div class="space-y-5">
       <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-4 flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 class="text-lg font-bold text-navy-900">Unit Admin & Operations</h2>
-          <p class="text-xs text-slate-500">Training attendance roll call, annual budget ledger, and task tracking.</p>
+          <h2 class="text-lg font-bold text-navy-900">${isCommand ? 'Unit Admin & Operations' : 'Training Attendance'}</h2>
+          <p class="text-xs text-slate-500">${
+            isCommand
+              ? 'Training attendance roll call, annual budget ledger, and task tracking.'
+              : 'Submit and update roll calls for trainings, HQ activities, and squad sessions.'
+          }</p>
         </div>
-        <div class="inline-flex bg-slate-100 p-1 rounded-xl">
-          ${[
-            { id: 'attendance', label: 'Attendance' },
-            { id: 'budget', label: 'Budget' },
-            { id: 'tasks', label: `Task Manager${myActionCount > 0 ? ` (${myActionCount})` : ''}` }
-          ].map(tab => `
-            <button data-ops="${tab.id}" class="ops-toggle px-3.5 py-1.5 rounded-lg text-xs font-bold transition ${
-              state.opsSubTab === tab.id ? 'bg-navy-900 text-gold-400 shadow-sm' : 'text-slate-600 hover:text-navy-900'
-            }">${tab.label}</button>
-          `).join('')}
-        </div>
+        ${opsTabs.length > 1 ? `
+          <div class="inline-flex bg-slate-100 p-1 rounded-xl">
+            ${opsTabs.map(tab => `
+              <button data-ops="${tab.id}" class="ops-toggle px-3.5 py-1.5 rounded-lg text-xs font-bold transition ${
+                state.opsSubTab === tab.id ? 'bg-navy-900 text-gold-400 shadow-sm' : 'text-slate-600 hover:text-navy-900'
+              }">${tab.label}</button>
+            `).join('')}
+          </div>
+        ` : ''}
       </div>
       <div id="ops-body"></div>
     </div>
@@ -41,14 +69,30 @@ export function renderOpsHub(container) {
 
   const bodyEl = document.getElementById('ops-body');
   if (state.opsSubTab === 'attendance') renderAttendanceTracker(bodyEl);
-  else if (state.opsSubTab === 'budget') renderBudgetTracker(bodyEl);
-  else renderTaskManager(bodyEl);
+  else if (state.opsSubTab === 'budget') {
+    if (!isCommand) {
+      state.opsSubTab = 'attendance';
+      renderAttendanceTracker(bodyEl);
+      return;
+    }
+    renderBudgetTracker(bodyEl);
+  } else {
+    if (!isCommand) {
+      state.opsSubTab = 'attendance';
+      renderAttendanceTracker(bodyEl);
+      return;
+    }
+    renderTaskManager(bodyEl);
+  }
 }
 
 // ==========================================
 // ATTENDANCE TRACKER (WITH SQUAD/LEVEL FILTER)
 // ==========================================
 function renderAttendanceTracker(container) {
+  const roleView = state.activeRoleView;
+  const isCommand = ['TO', 'HO'].includes(roleView) || !!state.currentUserProfile?.isAdmin;
+  const canSubmitAttendance = ['TO', 'HO', 'CI', 'CL'].includes(roleView) || !!state.currentUserProfile?.isAdmin;
   const currentSession = state.allAttendance.find(a => a.id === state.selectedAttendanceId) || state.allAttendance[0] || null;
   if (currentSession) state.selectedAttendanceId = currentSession.id;
 
@@ -95,6 +139,7 @@ function renderAttendanceTracker(container) {
       <div class="space-y-4">
         <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-5">
           <h3 class="text-base font-bold text-navy-900">New Training Roll Call</h3>
+          <p class="text-[11px] text-slate-500 mt-0.5">Use for trainings, HQ activities, and squad sessions. ${isCommand ? 'Command can also delete sessions.' : 'Submitted by ' + escapeHtml(roleView) + ' (contact TO/HO to delete).'}</p>
           <form id="att-session-form" class="space-y-3 mt-3">
             <div>
               <label class="block text-xs font-semibold text-slate-700 mb-1">Training Date</label>
@@ -127,7 +172,7 @@ function renderAttendanceTracker(container) {
                     <div class="text-xs font-bold truncate">${escapeHtml(s.title)}</div>
                     <div class="text-[11px] ${s.id === currentSession?.id ? 'text-gold-400' : 'text-slate-500'}">${escapeHtml(s.date)}</div>
                   </div>
-                  <button data-del-sess="${s.id}" class="del-sess-btn text-[11px] ${s.id === currentSession?.id ? 'text-red-300 hover:text-red-200' : 'text-red-500 hover:underline'} shrink-0">Delete</button>
+                  ${isCommand ? `<button data-del-sess="${s.id}" class="del-sess-btn text-[11px] ${s.id === currentSession?.id ? 'text-red-300 hover:text-red-200' : 'text-red-500 hover:underline'} shrink-0">Delete</button>` : ''}
                 </div>
               `).join('')}
             </div>
@@ -301,6 +346,11 @@ function renderAttendanceTracker(container) {
 // UNIT BUDGET TRACKER
 // ==========================================
 function renderBudgetTracker(container) {
+  const isCommand = ['TO', 'HO'].includes(state.activeRoleView) || !!state.currentUserProfile?.isAdmin;
+  if (!isCommand) {
+    container.innerHTML = `<div class="bg-white rounded-2xl border border-slate-200 p-8 text-center text-xs text-slate-500">Budget records are restricted to Command (TO / HO).</div>`;
+    return;
+  }
   const allocation = Number(state.budgetSettings.annualAllocation || 0);
   const totalSpent = state.allBudgetItems.reduce((sum, item) => sum + Number(item.amount || 0), 0);
   const remaining = allocation - totalSpent;
