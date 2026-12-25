@@ -494,3 +494,211 @@ export function renderCLDashboard(container) {
     });
   });
 }
+
+// ==========================================
+// 3. CADET INSPECTOR (CI) DASHBOARD (INSPECTION & VETTING DESK)
+// ==========================================
+export function renderCIDashboard(container) {
+  const profile = state.currentUserProfile;
+  const role = 'CI';
+  const myEmail = (profile?.email || '').toLowerCase();
+
+  // Build prioritized Vetting Queue (UTNs, Lesson Plans, Debrief Minutes, External Links)
+  const queue = [];
+
+  (state.allLessonPlans || [])
+    .filter(lp => !isPastDate(lp.trainingDate) && lp.status === 'Pending')
+    .forEach(lp => queue.push({
+      kind: 'LP',
+      title: `Lesson plan — ${lp.title || 'CL submission'}`,
+      sub: `${lp.squad || 'Squad'} • ${lp.trainingDate ? formatShortDayMonth(lp.trainingDate) : 'TBD'} • By ${lp.submittedByName || 'CL'}`,
+      sortDate: lp.trainingDate || '9999-12-31',
+      btnClass: 'bg-gold-500 hover:bg-gold-600 text-navy-950',
+      nav: { tab: 'vetting', subTab: 'lp', filterValue: 'Pending' }
+    }));
+
+  (state.allTrainingNotices || [])
+    .filter(n => !isPastDate(n.trainingDate) && n.status === 'Pending CI Vetting')
+    .forEach(n => queue.push({
+      kind: 'UTN',
+      title: `Training notice — ${n.title || 'UTN'}`,
+      sub: `${n.trainingDate ? formatShortDayMonth(n.trainingDate) : 'TBD'} • By ${n.submittedByName || 'CL'}`,
+      sortDate: n.trainingDate || '9999-12-31',
+      btnClass: 'bg-gold-500 hover:bg-gold-600 text-navy-950',
+      nav: { tab: 'vetting', subTab: 'utn', filterValue: 'Pending CI Vetting' }
+    }));
+
+  (state.allDebriefMinutes || [])
+    .filter(m => m.status === 'Pending CI Approval')
+    .forEach(m => queue.push({
+      kind: 'Minutes',
+      title: `Debrief minutes — ${m.title || 'Session debrief'}`,
+      sub: `${m.sessionType === 'cl_custom' ? 'CL Debrief (CL+)' : 'Unit Debrief'} • ${m.trainingDate ? formatShortDayMonth(m.trainingDate) : 'TBD'}`,
+      sortDate: m.trainingDate || '9999-12-31',
+      btnClass: 'bg-gold-500 hover:bg-gold-600 text-navy-950',
+      nav: { tab: 'vetting', subTab: 'minutes', filterValue: 'Pending CI Approval' }
+    }));
+
+  (state.allResources || [])
+    .filter(r => r.status === 'Pending Vetting')
+    .forEach(r => queue.push({
+      kind: 'Link',
+      title: `Resource link — ${r.title || 'External link'}`,
+      sub: `${r.category || 'Hard Skills'} • By ${r.addedByName || 'CL'}`,
+      sortDate: '9999-12-30',
+      btnClass: 'bg-[#3b6694] hover:bg-[#2f537a] text-white',
+      nav: { tab: 'vetting', subTab: 'links', filterValue: 'Pending Vetting' }
+    }));
+
+  queue.sort((a, b) => a.sortDate.localeCompare(b.sortDate));
+
+  // Team tasks (assigned to CI or delegated by CI, not Done)
+  const myOpenTasks = (state.allTasks || []).filter(t =>
+    t.status !== 'Done' && isTaskAssignedToUser(t, role, profile)
+  );
+  const delegatedOpenTasks = (state.allTasks || []).filter(t =>
+    t.status !== 'Done' &&
+    t.createdByEmail &&
+    t.createdByEmail.toLowerCase() === myEmail &&
+    !isTaskAssignedToUser(t, role, profile)
+  );
+  const totalTeamTasks = myOpenTasks.length + delegatedOpenTasks.length;
+
+  // Next activity
+  const upcoming = getUpcomingActivities(profile);
+  const nextAct = upcoming[0] || null;
+  const nextDiff = nextAct ? daysUntil(nextAct.date) : null;
+  const nextSub = nextAct
+    ? `${formatShortDayMonth(nextAct.date)}${nextDiff === 0 ? ' • Today' : nextDiff === 1 ? ' • Tomorrow' : ` • ${nextAct.kind}`}`
+    : 'No upcoming events';
+
+  // Reflections needing a reply + tracked profiles count
+  const unrepliedReflections = (state.allReflections || []).filter(r => !Array.isArray(r.comments) || r.comments.length === 0).length;
+  const trackedProfiles = (state.allProfiles || []).filter(p => ['Cadet', 'CL', 'CI'].includes(p.role)).length;
+  const waitingRevisions =
+    (state.allTrainingNotices || []).filter(n => !isPastDate(n.trainingDate) && n.status === 'Revisions Needed').length +
+    (state.allLessonPlans || []).filter(lp => !isPastDate(lp.trainingDate) && lp.status === 'Revisions Needed').length;
+
+  container.innerHTML = `
+    <div class="space-y-6">
+      <!-- MINIMALIST WORKSPACE HEADER -->
+      <header class="flex flex-col sm:flex-row sm:items-end justify-between gap-2 pb-1">
+        <div>
+          <h2 class="text-2xl sm:text-3xl font-extrabold text-navy-900 tracking-tight">Inspection &amp; Vetting Desk</h2>
+          <p class="text-xs sm:text-sm text-slate-500 mt-0.5">Review work, support CLs and monitor readiness.</p>
+        </div>
+        <div class="text-xs font-semibold text-slate-400">
+          ${escapeHtml(formatRankName(profile) || 'Cadet Inspector')}
+        </div>
+      </header>
+
+      <!-- 3 KPI CARDS -->
+      <section class="grid grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-4" aria-label="Vetting desk summary">
+        ${renderKpiCard({
+          id: 'ci-kpi-queue',
+          accentColor: '#C6A45A',
+          label: 'Awaiting Review',
+          value: queue.length,
+          sub: queue.length === 0 ? 'Queue clear' : `${queue.length} submission${queue.length === 1 ? '' : 's'}`
+        })}
+        ${renderKpiCard({
+          id: 'ci-kpi-tasks',
+          accentColor: '#3b6694',
+          label: 'Team Tasks',
+          value: totalTeamTasks,
+          sub: delegatedOpenTasks.length > 0 ? `${myOpenTasks.length} mine • ${delegatedOpenTasks.length} delegated` : 'Assigned'
+        })}
+        <div class="col-span-2 lg:col-span-1">
+          ${renderKpiCard({
+            id: 'ci-kpi-next',
+            accentColor: '#176849',
+            label: 'Next Activity',
+            value: nextAct ? formatShortWeekday(nextAct.date) : '—',
+            sub: nextSub
+          })}
+        </div>
+      </section>
+
+      <!-- 2-COLUMN BODY: VETTING QUEUE + TEAM PULSE -->
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+        <section class="lg:col-span-7 bg-white rounded-2xl border border-slate-200 shadow-[0_1px_2px_rgba(8,25,48,0.04)] p-5 sm:p-6 space-y-4">
+          <div class="flex items-center justify-between gap-2">
+            <h3 class="text-xs font-extrabold uppercase tracking-wider text-brand-green">Vetting Queue</h3>
+            <button type="button" data-dash-nav="vetting" class="dash-nav-btn text-xs font-semibold text-slate-500 hover:text-navy-900">Open full queue →</button>
+          </div>
+
+          ${queue.length === 0 ? `
+            <div class="rounded-xl border border-dashed border-slate-200 bg-slate-50/70 p-8 text-center space-y-1">
+              <p class="text-sm font-semibold text-navy-900">Nothing awaiting review.</p>
+              <p class="text-xs text-slate-500">All CL lesson plans, UTNs, debrief minutes, and external links are up to date.</p>
+            </div>
+          ` : `
+            <div class="divide-y divide-slate-100">
+              ${queue.slice(0, 6).map((item, idx) => `
+                <div class="py-3.5 first:pt-1 last:pb-1 flex items-center justify-between gap-3">
+                  <div class="min-w-0">
+                    <div class="text-sm font-bold text-navy-900 truncate">${escapeHtml(item.title)}</div>
+                    <div class="text-xs text-slate-500 mt-0.5 truncate">${escapeHtml(item.sub)}</div>
+                  </div>
+                  <button type="button" data-ci-qidx="${idx}" class="ci-rev-btn shrink-0 px-4 py-1.5 rounded-full text-[11px] font-bold tracking-wide transition ${item.btnClass}">
+                    REVIEW
+                  </button>
+                </div>
+              `).join('')}
+            </div>
+          `}
+        </section>
+
+        <section class="lg:col-span-5 bg-white rounded-2xl border border-slate-200 shadow-[0_1px_2px_rgba(8,25,48,0.04)] p-5 sm:p-6 flex flex-col justify-between gap-4">
+          <div class="space-y-3">
+            <h3 class="text-xs font-extrabold uppercase tracking-wider text-navy-900">Team Pulse</h3>
+            <p class="text-xs text-slate-500 leading-relaxed">
+              CL follow-through, cadet development, and reflections awaiting instructor replies.
+            </p>
+            <div class="grid grid-cols-2 gap-2.5 text-xs">
+              <div class="rounded-xl bg-slate-50 border border-slate-200/80 p-3">
+                <div class="text-[10px] font-bold uppercase text-slate-400">With CL (Revisions)</div>
+                <div class="text-lg font-extrabold ${waitingRevisions > 0 ? 'text-amber-700' : 'text-navy-900'} mt-0.5">${waitingRevisions}</div>
+                <div class="text-[11px] text-slate-500">UTNs &amp; LPs</div>
+              </div>
+              <div class="rounded-xl bg-slate-50 border border-slate-200/80 p-3">
+                <div class="text-[10px] font-bold uppercase text-slate-400">Reflections</div>
+                <div class="text-lg font-extrabold ${unrepliedReflections > 0 ? 'text-navy-900' : 'text-brand-green'} mt-0.5">${unrepliedReflections}</div>
+                <div class="text-[11px] text-slate-500">Need reply</div>
+              </div>
+            </div>
+            <div class="text-[11px] text-slate-500 pt-0.5">
+              Tracking <strong class="text-navy-900">${trackedProfiles}</strong> cadet, CL &amp; CI profiles.
+            </div>
+          </div>
+
+          <div class="space-y-3 pt-1">
+            <button type="button" data-dash-nav="profiles" class="dash-nav-btn inline-flex items-center justify-center px-5 py-2.5 rounded-full bg-brand-green hover:bg-brand-greenDark text-white text-xs font-bold tracking-wide transition">
+              VIEW PROFILES
+            </button>
+            <div class="flex flex-wrap gap-2 pt-2 border-t border-slate-100">
+              <button type="button" data-dash-nav="sdp" class="dash-nav-btn text-xs font-semibold text-navy-900 bg-slate-100 hover:bg-slate-200 px-3 py-1.5 rounded-lg transition">SDP</button>
+              <button type="button" data-dash-nav="reflections" class="dash-nav-btn text-xs font-semibold text-navy-900 bg-slate-100 hover:bg-slate-200 px-3 py-1.5 rounded-lg transition">Reflections</button>
+              <button type="button" data-dash-nav="unithub" class="dash-nav-btn text-xs font-semibold text-navy-900 bg-slate-100 hover:bg-slate-200 px-3 py-1.5 rounded-lg transition">Unit Hub</button>
+            </div>
+          </div>
+        </section>
+      </div>
+    </div>
+  `;
+
+  document.getElementById('ci-kpi-queue')?.addEventListener('click', () => navigateTo('vetting'));
+  document.getElementById('ci-kpi-tasks')?.addEventListener('click', () => navigateTo('tasks'));
+  document.getElementById('ci-kpi-next')?.addEventListener('click', () => navigateTo('schedule'));
+
+  container.querySelectorAll('.dash-nav-btn').forEach(btn => {
+    btn.addEventListener('click', () => navigateTo(btn.dataset.dashNav));
+  });
+
+  container.querySelectorAll('.ci-rev-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const item = queue[Number(btn.dataset.ciQidx)];
+      if (item?.nav) navigateTo(item.nav.tab, item.nav);
+    });
+  });
+}

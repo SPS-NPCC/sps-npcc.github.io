@@ -111,6 +111,7 @@ export const ROLE_TABS = {
   ],
   CI: [
     { id: 'home', label: 'Home', icon: 'home', group: 'Primary' },
+    { id: 'unithub', label: 'Unit Hub', icon: 'sparkles', group: 'Primary' },
     { id: 'vetting', label: 'Vetting Queue', icon: 'checkSquare', group: 'Operations' },
     { id: 'schedule', label: 'Schedule & HQ', icon: 'calendar', group: 'Operations' },
     { id: 'tasks', label: 'My Tasks', icon: 'checkCircle', group: 'Operations' },
@@ -536,6 +537,20 @@ export function getPendingActionItemsForRole(roleView, userEmail) {
         subTab: 'links',
         filterValue: 'Pending Vetting',
         btnLabel: 'Vet Link →'
+      }));
+
+    state.allDebriefMinutes
+      .filter(m => m.status === 'Pending CI Approval')
+      .forEach(m => actions.push({
+        type: 'Debrief Minutes',
+        title: `Approve Minutes: ${m.title}`,
+        meta: `${m.sessionType === 'cl_custom' ? 'CL Debrief (CL+)' : 'Unit Debrief'} • ${m.trainingDate} • By ${m.submittedByName || 'CL'}`,
+        date: m.trainingDate,
+        status: m.status,
+        targetTab: 'vetting',
+        subTab: 'minutes',
+        filterValue: 'Pending CI Approval',
+        btnLabel: 'Review & Approve →'
       }));
   }
 
@@ -1385,7 +1400,7 @@ export function getNotificationsForUser(roleView, profile) {
       meta: hasVoted ? '✓ You have voted • View results in Unit Hub' : `By ${poll.createdBy || 'Instructor'} • Tap to vote`,
       ts: pollMs,
       read: hasVoted || readSet.has(`poll_${poll.id}`),
-      nav: { tab: ['Cadet', 'CL'].includes(roleView) ? 'unithub' : 'home' }
+      nav: { tab: ['Cadet', 'CL', 'CI'].includes(roleView) ? 'unithub' : 'home' }
     });
   }
 

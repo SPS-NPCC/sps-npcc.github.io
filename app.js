@@ -3,7 +3,7 @@ import { doc, getDoc, setDoc, collection, getDocs, onSnapshot, query, orderBy, s
 
 import { auth, db, provider, state, ROLE_TABS, ROLE_META, getRoleMode, escapeHtml, formatSGD, getMillis, todayISO, getPendingActionItemsForRole, getUpcomingBirthdays, isTaskAssignedToUser, formatRankName, navigateTo, getNotificationsForUser, markNotifRead, markAllNotifsRead, isQuietHoursSGT, showToast } from "./core.js";
 import { renderHomePage } from "./home.js";
-import { renderCadetDashboard, renderCLDashboard } from "./dashboard.js";
+import { renderCadetDashboard, renderCLDashboard, renderCIDashboard } from "./dashboard.js?v=3.3";
 import { renderSubmissionsHub, renderVettingHub } from "./vetting.js";
 import { renderScheduleAndHq } from "./schedule.js";
 import { renderOpsHub, renderTaskManager } from "./ops.js";
@@ -368,7 +368,7 @@ function startRealtimeListeners() {
     onSnapshot(query(collection(db, 'resources'), orderBy('createdAt', 'desc')), (snap) => {
       state.allResources = snap.docs.map(d => ({ id: d.id, ...d.data() }));
       renderNavTabs();
-      if (['hardskills', 'vetting', 'tasks', 'ops', 'overview'].includes(state.activeTab)) renderContent();
+      if (['home', 'hardskills', 'vetting', 'tasks', 'ops', 'overview'].includes(state.activeTab)) renderContent();
     }, onErr('resources'))
   );
 
@@ -714,6 +714,7 @@ export function renderContent() {
     case 'home':
       if (state.activeRoleView === 'Cadet') return renderCadetDashboard(main);
       if (state.activeRoleView === 'CL') return renderCLDashboard(main);
+      if (state.activeRoleView === 'CI') return renderCIDashboard(main);
       return renderHomePage(main);
     case 'unithub': return renderHomePage(main);
     case 'overview': return renderCommandOverview(main);
