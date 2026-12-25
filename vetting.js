@@ -29,6 +29,23 @@ function formatTrainingHeader(dateStr) {
   return `Training — ${formatted}`;
 }
 
+function getNextUTNNumber(trainingDate) {
+  const dated = (state.allTrainingNotices || [])
+    .filter(n => n.trainingDate)
+    .map(n => n.trainingDate)
+    .sort();
+  if (!trainingDate) return dated.length + 1;
+  // Insert position chronologically among existing UTNs (deduping same date)
+  const earlier = dated.filter(d => d < trainingDate).length;
+  return earlier + 1;
+}
+
+function getUTNLabel(item) {
+  if (item && item.title) return item.title;
+  const num = item?.trainingNumber || getNextUTNNumber(item?.trainingDate);
+  return `Unit Training #${num}`;
+}
+
 function groupByTrainingDate(items, descending = false) {
   const map = new Map();
   items.forEach(item => {
@@ -256,12 +273,13 @@ function renderSubmitUTN(container) {
         <p class="text-xs text-slate-500 mt-0.5 mb-4">Workflow: <strong>CL → CI Vetting → TO Approval → Published</strong>.</p>
         <form id="utn-submit-form" class="space-y-3">
           <div>
-            <label class="block text-xs font-semibold text-slate-700 mb-1">Training Notice Title</label>
-            <input type="text" id="utn-title" required placeholder="e.g. Unit Training Notice — 6 Mar Training" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-navy-700" />
-          </div>
-          <div>
             <label class="block text-xs font-semibold text-slate-700 mb-1">Training Date</label>
             <input type="date" id="utn-date" required class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-navy-700" />
+            <p id="utn-auto-label" class="text-[11px] text-slate-500 mt-1">Auto-label: <strong class="text-navy-900">Unit Training #${getNextUTNNumber('')}</strong></p>
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Custom Label (Optional)</label>
+            <input type="text" id="utn-title" placeholder="Leave blank for Unit Training #N" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-navy-700" />
           </div>
           <div>
             <label class="block text-xs font-semibold text-slate-700 mb-1">Google Doc Link (One-Page UTN)</label>
@@ -300,7 +318,7 @@ function renderSubmitUTN(container) {
                         ${renderCountdownBadge(n.trainingDate, n.status)}
                         <span class="text-[11px] font-semibold px-2 py-0.5 rounded bg-slate-100 text-slate-600">v${n.revisionCount || 1}</span>
                       </div>
-                      <h4 class="font-bold text-navy-900 text-base mt-1.5">${escapeHtml(n.title)}</h4>
+                      <h4 class="font-bold text-navy-900 text-base mt-1.5">${escapeHtml(getUTNLabel(n))}</h4>
                       <p class="text-xs text-slate-500">Submitted by ${escapeHtml(n.submittedByName)}</p>
                     </div>
                     <div class="flex items-center gap-2">
@@ -333,13 +351,27 @@ function renderSubmitUTN(container) {
     </div>
   `;
 
+  const utnDateInput = document.getElementById('utn-date');
+  const utnAutoLabel = document.getElementById('utn-auto-label');
+  if (utnDateInput && utnAutoLabel) {
+    utnDateInput.addEventListener('change', () => {
+      const nextNum = getNextUTNNumber(utnDateInput.value);
+      utnAutoLabel.innerHTML = `Auto-label: <strong class="text-navy-900">Unit Training #${nextNum}</strong>`;
+    });
+  }
+
   document.getElementById('utn-submit-form').addEventListener('submit', async (e) => {
     e.preventDefault();
+    const trainingDate = document.getElementById('utn-date').value;
+    const rawTitle = document.getElementById('utn-title').value.trim();
+    const trainingNumber = getNextUTNNumber(trainingDate);
+    const title = rawTitle || `Unit Training #${trainingNumber}`;
     const notes = document.getElementById('utn-notes').value.trim();
     const submitter = formatRankName(state.currentUserProfile);
     await addDoc(collection(db, 'trainingNotices'), {
-      title: document.getElementById('utn-title').value.trim(),
-      trainingDate: document.getElementById('utn-date').value,
+      title,
+      trainingNumber,
+      trainingDate,
       url: document.getElementById('utn-url').value.trim(),
       notes,
       status: 'Pending CI Vetting',
@@ -849,7 +881,7 @@ function renderUTNVetting(container) {
                     ${renderCountdownBadge(n.trainingDate, n.status)}
                     <span class="text-[11px] font-semibold px-2 py-0.5 rounded bg-slate-100 text-slate-600">v${n.revisionCount || 1}</span>
                   </div>
-                  <h4 class="font-bold text-navy-900 text-lg mt-1.5">${escapeHtml(n.title)}</h4>
+                  <h4 class="font-bold text-navy-900 text-lg mt-1.5">${escapeHtml(getUTNLabel(n))}</h4>
                   <p class="text-xs text-slate-500">Submitted by <strong>${escapeHtml(n.submittedByName)}</strong></p>
                 </div>
 

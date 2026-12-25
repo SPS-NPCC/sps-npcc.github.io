@@ -91,6 +91,7 @@ export const ROLE_TABS = {
     { id: 'vetting', label: 'Approvals', icon: 'checkSquare', group: 'Operations' },
     { id: 'schedule', label: 'Schedule & HQ', icon: 'calendar', group: 'Operations' },
     { id: 'ops', label: 'Admin & Ops', icon: 'clipboard', group: 'Operations' },
+    { id: 'unithub', label: 'Unit Hub', icon: 'sparkles', group: 'Unit' },
     { id: 'profiles', label: 'Profiles', icon: 'users', group: 'Unit' },
     { id: 'reflections', label: 'Reflections', icon: 'message', group: 'Unit' },
     { id: 'sdp', label: 'SDP', icon: 'layers', group: 'Training' },
@@ -103,6 +104,7 @@ export const ROLE_TABS = {
     { id: 'vetting', label: 'Vetting Queue', icon: 'checkSquare', group: 'Operations' },
     { id: 'schedule', label: 'Schedule & HQ', icon: 'calendar', group: 'Operations' },
     { id: 'ops', label: 'Admin & Ops', icon: 'clipboard', group: 'Operations' },
+    { id: 'unithub', label: 'Unit Hub', icon: 'sparkles', group: 'Unit' },
     { id: 'profiles', label: 'Profiles', icon: 'users', group: 'Unit' },
     { id: 'reflections', label: 'Reflections', icon: 'message', group: 'Unit' },
     { id: 'sdp', label: 'SDP', icon: 'layers', group: 'Training' },
@@ -1402,7 +1404,7 @@ export function getNotificationsForUser(roleView, profile) {
       meta: hasVoted ? '✓ You have voted • View results in Unit Hub' : `By ${poll.createdBy || 'Instructor'} • Tap to vote`,
       ts: pollMs,
       read: hasVoted || readSet.has(`poll_${poll.id}`),
-      nav: { tab: ['Cadet', 'CL', 'CI'].includes(roleView) ? 'unithub' : 'home' }
+      nav: { tab: 'unithub' }
     });
   }
 

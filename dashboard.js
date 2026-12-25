@@ -987,16 +987,15 @@ export function renderTODashboard(container) {
 
   container.innerHTML = `
     <div class="space-y-6">
-      <!-- BRIGHT, PRECISE OVERSIGHT HEADER -->
-      <header class="flex flex-col sm:flex-row sm:items-end justify-between gap-2 pb-1">
-        <div>
-          <h2 class="text-2xl sm:text-3xl font-extrabold text-navy-900 tracking-tight">Teacher Officer Oversight</h2>
-          <p class="text-xs sm:text-sm text-slate-500 mt-0.5">Governance, safeguarding and programme assurance.</p>
+      <!-- WELCOME MASTHEAD (MATCHES COMMAND & UNIT STAKEHOLDERS) -->
+      <section class="relative overflow-hidden rounded-2xl bg-gradient-to-br from-navy-950 via-navy-900 to-[#0e3b2a] text-white shadow-md px-6 py-6 sm:px-8 sm:py-8">
+        ${renderDiagonalAccentSvg()}
+        <div class="relative z-10 max-w-2xl space-y-1.5">
+          <div class="text-[11px] font-bold uppercase tracking-[0.16em] text-gold-400">Oversight &amp; Approvals</div>
+          <h2 class="text-2xl sm:text-3xl font-extrabold tracking-tight">Welcome back, ${escapeHtml(formatRankName(profile) || 'Teacher Officer')}</h2>
+          <p class="text-xs sm:text-sm text-slate-300">Governance, safeguarding, and programme assurance — thank you for guiding our cadets.</p>
         </div>
-        <div class="text-xs font-semibold text-slate-400">
-          ${escapeHtml(formatRankName(profile) || 'Teacher Officer')}
-        </div>
-      </header>
+      </section>
 
       <!-- 3 KPI CARDS -->
       <section class="grid grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-4" aria-label="Oversight summary">

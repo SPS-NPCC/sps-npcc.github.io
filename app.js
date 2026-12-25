@@ -3,7 +3,7 @@ import { doc, getDoc, setDoc, collection, getDocs, onSnapshot, query, orderBy, s
 
 import { auth, db, provider, state, ROLE_TABS, ROLE_META, getRoleMode, escapeHtml, formatSGD, getMillis, todayISO, getPendingActionItemsForRole, getUpcomingBirthdays, isTaskAssignedToUser, formatRankName, navigateTo, getNotificationsForUser, markNotifRead, markAllNotifsRead, isQuietHoursSGT, showToast } from "./core.js";
 import { renderHomePage } from "./home.js";
-import { renderCadetDashboard, renderCLDashboard, renderCIDashboard, renderHODashboard, renderTODashboard } from "./dashboard.js?v=3.4";
+import { renderCadetDashboard, renderCLDashboard, renderCIDashboard, renderHODashboard, renderTODashboard } from "./dashboard.js?v=3.5";
 import { renderSubmissionsHub, renderVettingHub } from "./vetting.js";
 import { renderScheduleAndHq } from "./schedule.js";
 import { renderOpsHub, renderTaskManager } from "./ops.js";
@@ -514,6 +514,8 @@ function getTabBadgeCount(tabId) {
     return actions.length + manualOpen;
   }
   if (tabId === 'ops') {
+    // Only TO/HO have Task Manager inside Admin & Ops; for CI/CL 'ops' is Attendance only
+    if (!['TO', 'HO'].includes(state.activeRoleView)) return 0;
     const manualOpen = state.allTasks.filter(t =>
       t.status !== 'Done' && isTaskAssignedToUser(t, state.activeRoleView, state.currentUserProfile)
     ).length;
