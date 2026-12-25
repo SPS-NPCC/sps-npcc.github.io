@@ -702,3 +702,406 @@ export function renderCIDashboard(container) {
     });
   });
 }
+
+// ==========================================
+// 4. HONORARY OFFICER (HO) DASHBOARD (UNIT COMMAND CENTRE)
+// ==========================================
+export function renderHODashboard(container) {
+  const profile = state.currentUserProfile;
+  const role = 'HO';
+  const today = todayISO();
+
+  // Strength from cadetProfiles (privacy-safe) or users if loaded
+  const rosterCount = (state.allUsers || []).filter(u => ['Cadet', 'CL', 'CI'].includes(u.role)).length;
+  const profileCount = (state.allProfiles || []).filter(p => ['Cadet', 'CL', 'CI'].includes(p.role)).length;
+  const cadetStrength = rosterCount > 0 ? rosterCount : profileCount;
+
+  // Latest attendance turnout %
+  const latestAtt = (state.allAttendance || [])[0] || null;
+  let attPctLabel = '—';
+  let attSub = 'No roll calls yet';
+  if (latestAtt && latestAtt.records) {
+    const vals = Object.values(latestAtt.records);
+    const marked = vals.filter(v => v === 'Present' || v === 'VR/MC' || v === 'Absent').length;
+    const present = vals.filter(v => v === 'Present').length;
+    if (marked > 0) {
+      attPctLabel = `${Math.round((present / marked) * 100)}%`;
+      attSub = `${present}/${marked} • ${latestAtt.date || ''}`;
+    }
+  }
+
+  // Upcoming activities (approved UTNs + upcoming HQ events)
+  const upcomingHq = (state.allHqActivities || []).filter(a => (a.date || '') >= today);
+  const upcomingUtns = (state.allTrainingNotices || []).filter(n => !isPastDate(n.trainingDate) && n.status === 'Approved');
+  const activitiesCount = upcomingHq.length + upcomingUtns.length;
+
+  // Prioritized Action Required queue for HO
+  const actionQueue = [];
+
+  (state.allTrainingNotices || [])
+    .filter(n => !isPastDate(n.trainingDate) && n.status === 'Pending TO Approval')
+    .forEach(n => actionQueue.push({
+      title: `Approve UTN — ${n.title || 'Training Notice'}`,
+      sub: `CI vetted • ${n.trainingDate ? formatShortDayMonth(n.trainingDate) : 'TBD'}`,
+      sortDate: n.trainingDate || '9999-12-31',
+      badge: 'APPROVE',
+      badgeClass: 'bg-brand-alert hover:bg-red-700 text-white',
+      nav: { tab: 'vetting', subTab: 'utn', filterValue: 'Pending TO Approval' }
+    }));
+
+  (state.allTrainingNotices || [])
+    .filter(n => !isPastDate(n.trainingDate) && n.status === 'Pending CI Vetting')
+    .forEach(n => actionQueue.push({
+      title: `Review UTN — ${n.title || 'Training Notice'}`,
+      sub: `Awaiting CI vetting • ${n.trainingDate ? formatShortDayMonth(n.trainingDate) : 'TBD'}`,
+      sortDate: n.trainingDate || '9999-12-31',
+      badge: 'CHECK',
+      badgeClass: 'bg-gold-500 hover:bg-gold-600 text-navy-950',
+      nav: { tab: 'vetting', subTab: 'utn', filterValue: 'Pending CI Vetting' }
+    }));
+
+  (state.allLessonPlans || [])
+    .filter(lp => !isPastDate(lp.trainingDate) && lp.status === 'Pending')
+    .forEach(lp => actionQueue.push({
+      title: `Lesson plan — ${lp.title || 'CL submission'}`,
+      sub: `${lp.squad || 'Squad'} • ${lp.trainingDate ? formatShortDayMonth(lp.trainingDate) : 'TBD'}`,
+      sortDate: lp.trainingDate || '9999-12-31',
+      badge: 'CHECK',
+      badgeClass: 'bg-gold-500 hover:bg-gold-600 text-navy-950',
+      nav: { tab: 'vetting', subTab: 'lp', filterValue: 'Pending' }
+    }));
+
+  (state.allResources || [])
+    .filter(r => r.status === 'Pending Vetting')
+    .forEach(r => actionQueue.push({
+      title: `Resource link — ${r.title || 'External link'}`,
+      sub: `${r.category || 'Hard Skills'} • Pending vetting`,
+      sortDate: '9999-12-30',
+      badge: 'OPEN',
+      badgeClass: 'bg-[#3b6694] hover:bg-[#2f537a] text-white',
+      nav: { tab: 'vetting', subTab: 'links', filterValue: 'Pending Vetting' }
+    }));
+
+  const openTasks = (state.allTasks || []).filter(t => t.status !== 'Done');
+  openTasks.slice(0, 3).forEach(t => actionQueue.push({
+    title: t.title || 'Unit task',
+    sub: `${t.assignedToLabel || 'Unit'} • ${t.dueDate ? `Due ${formatShortDayMonth(t.dueDate)}` : t.status}`,
+    sortDate: t.dueDate || '9999-12-31',
+    badge: 'OPEN',
+    badgeClass: 'bg-navy-900 hover:bg-navy-800 text-white',
+    nav: { tab: 'ops', opsSubTab: 'tasks' }
+  }));
+
+  actionQueue.sort((a, b) => a.sortDate.localeCompare(b.sortDate));
+
+  // Budget & risk snapshot
+  const allocation = Number(state.budgetSettings?.annualAllocation || 0);
+  const spent = (state.allBudgetItems || []).reduce((sum, i) => sum + Number(i.amount || 0), 0);
+  const remaining = allocation - spent;
+  const pendingClaims = (state.allBudgetItems || []).filter(i => i.status === 'Pending Claim').length;
+  const overdueTasks = openTasks.filter(t => t.dueDate && isPastDate(t.dueDate)).length;
+
+  container.innerHTML = `
+    <div class="space-y-6">
+      <!-- NAVY COMMAND MASTHEAD -->
+      <section class="relative overflow-hidden rounded-2xl bg-navy-900 text-white shadow-md px-6 py-6 sm:px-8 sm:py-8">
+        ${renderDiagonalAccentSvg()}
+        <div class="relative z-10 max-w-2xl space-y-1.5">
+          <div class="text-[11px] font-bold uppercase tracking-[0.16em] text-gold-400">Unit Command Centre</div>
+          <h2 class="text-2xl sm:text-3xl font-extrabold tracking-tight">The unit at a glance</h2>
+          <p class="text-xs sm:text-sm text-slate-300">${escapeHtml(formatRankName(profile) || 'Honorary Officer')}</p>
+        </div>
+      </section>
+
+      <!-- 4 COMPACT KPI CARDS -->
+      <section class="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4" aria-label="Unit command metrics">
+        ${renderKpiCard({
+          id: 'ho-kpi-strength',
+          accentColor: '#176849',
+          label: 'Cadet Strength',
+          value: cadetStrength || '—',
+          sub: 'Active roster'
+        })}
+        ${renderKpiCard({
+          id: 'ho-kpi-att',
+          accentColor: '#3b6694',
+          label: 'Attendance',
+          value: attPctLabel,
+          sub: attSub
+        })}
+        ${renderKpiCard({
+          id: 'ho-kpi-act',
+          accentColor: '#C6A45A',
+          label: 'Activities',
+          value: activitiesCount,
+          sub: `${upcomingHq.length} HQ • ${upcomingUtns.length} UTN`
+        })}
+        ${renderKpiCard({
+          id: 'ho-kpi-actions',
+          accentColor: '#B94242',
+          label: 'Action Items',
+          value: actionQueue.length,
+          sub: overdueTasks > 0 ? `${overdueTasks} overdue task${overdueTasks === 1 ? '' : 's'}` : 'Approvals & tasks'
+        })}
+      </section>
+
+      <!-- 2-COLUMN BODY: ACTION REQUIRED + COMMAND SNAPSHOT -->
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+        <section class="lg:col-span-7 bg-white rounded-2xl border border-slate-200 shadow-[0_1px_2px_rgba(8,25,48,0.04)] p-5 sm:p-6 space-y-4">
+          <div class="flex items-center justify-between gap-2">
+            <h3 class="text-xs font-extrabold uppercase tracking-wider text-brand-alert">Action Required</h3>
+            <button type="button" data-dash-nav="ops" data-dash-ops="tasks" class="dash-nav-btn text-xs font-semibold text-slate-500 hover:text-navy-900">Task Manager →</button>
+          </div>
+
+          ${actionQueue.length === 0 ? `
+            <div class="rounded-xl border border-dashed border-slate-200 bg-slate-50/70 p-8 text-center space-y-1">
+              <p class="text-sm font-semibold text-navy-900">No urgent items pending.</p>
+              <p class="text-xs text-slate-500">Approvals, vetting queues, and unit tasks are all caught up.</p>
+            </div>
+          ` : `
+            <div class="divide-y divide-slate-100">
+              ${actionQueue.slice(0, 6).map((item, idx) => `
+                <div class="py-3.5 first:pt-1 last:pb-1 flex items-center justify-between gap-3">
+                  <div class="min-w-0">
+                    <div class="text-sm font-bold text-navy-900 truncate">${escapeHtml(item.title)}</div>
+                    <div class="text-xs text-slate-500 mt-0.5 truncate">${escapeHtml(item.sub)}</div>
+                  </div>
+                  <button type="button" data-ho-aidx="${idx}" class="ho-act-btn shrink-0 px-4 py-1.5 rounded-full text-[11px] font-bold tracking-wide transition ${item.badgeClass}">
+                    ${escapeHtml(item.badge)}
+                  </button>
+                </div>
+              `).join('')}
+            </div>
+          `}
+        </section>
+
+        <section class="lg:col-span-5 bg-white rounded-2xl border border-slate-200 shadow-[0_1px_2px_rgba(8,25,48,0.04)] p-5 sm:p-6 flex flex-col justify-between gap-4">
+          <div class="space-y-3">
+            <h3 class="text-xs font-extrabold uppercase tracking-wider text-navy-900">Command Snapshot</h3>
+            <p class="text-xs text-slate-500 leading-relaxed">
+              Budget balance, pending claims, and operational risks across the unit.
+            </p>
+            <div class="grid grid-cols-2 gap-2.5 text-xs">
+              <div class="rounded-xl bg-slate-50 border border-slate-200/80 p-3">
+                <div class="text-[10px] font-bold uppercase text-slate-400">Budget Left</div>
+                <div class="text-base font-extrabold ${remaining >= 0 ? 'text-brand-green' : 'text-brand-alert'} mt-0.5">S$${remaining.toFixed(0)}</div>
+                <div class="text-[11px] text-slate-500">${pendingClaims} claim${pendingClaims === 1 ? '' : 's'} pending</div>
+              </div>
+              <div class="rounded-xl bg-slate-50 border border-slate-200/80 p-3">
+                <div class="text-[10px] font-bold uppercase text-slate-400">Overdue Tasks</div>
+                <div class="text-base font-extrabold ${overdueTasks > 0 ? 'text-brand-alert' : 'text-navy-900'} mt-0.5">${overdueTasks}</div>
+                <div class="text-[11px] text-slate-500">${openTasks.length} open total</div>
+              </div>
+            </div>
+          </div>
+
+          <div class="space-y-3 pt-1">
+            <button type="button" data-dash-nav="overview" class="dash-nav-btn inline-flex items-center justify-center px-5 py-2.5 rounded-full bg-brand-green hover:bg-brand-greenDark text-white text-xs font-bold tracking-wide transition">
+              OPEN OVERVIEW
+            </button>
+            <div class="flex flex-wrap gap-2 pt-2 border-t border-slate-100">
+              <button type="button" data-dash-nav="ops" data-dash-ops="budget" class="dash-nav-btn text-xs font-semibold text-navy-900 bg-slate-100 hover:bg-slate-200 px-3 py-1.5 rounded-lg transition">Budget</button>
+              <button type="button" data-dash-nav="profiles" class="dash-nav-btn text-xs font-semibold text-navy-900 bg-slate-100 hover:bg-slate-200 px-3 py-1.5 rounded-lg transition">Profiles</button>
+              <button type="button" data-dash-nav="sdp" class="dash-nav-btn text-xs font-semibold text-navy-900 bg-slate-100 hover:bg-slate-200 px-3 py-1.5 rounded-lg transition">SDP</button>
+            </div>
+          </div>
+        </section>
+      </div>
+    </div>
+  `;
+
+  document.getElementById('ho-kpi-strength')?.addEventListener('click', () => navigateTo('profiles'));
+  document.getElementById('ho-kpi-att')?.addEventListener('click', () => navigateTo('ops', { opsSubTab: 'attendance' }));
+  document.getElementById('ho-kpi-act')?.addEventListener('click', () => navigateTo('schedule'));
+  document.getElementById('ho-kpi-actions')?.addEventListener('click', () => navigateTo('ops', { opsSubTab: 'tasks' }));
+
+  container.querySelectorAll('.dash-nav-btn').forEach(btn => {
+    btn.addEventListener('click', () => navigateTo(btn.dataset.dashNav, { opsSubTab: btn.dataset.dashOps }));
+  });
+
+  container.querySelectorAll('.ho-act-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const item = actionQueue[Number(btn.dataset.hoAidx)];
+      if (item?.nav) navigateTo(item.nav.tab, item.nav);
+    });
+  });
+}
+
+// ==========================================
+// 5. TEACHER OFFICER (TO) DASHBOARD (OVERSIGHT & APPROVALS)
+// ==========================================
+export function renderTODashboard(container) {
+  const profile = state.currentUserProfile;
+  const today = todayISO();
+
+  const awaitingTO = (state.allTrainingNotices || []).filter(n => !isPastDate(n.trainingDate) && n.status === 'Pending TO Approval');
+  const awaitingCI = (state.allTrainingNotices || []).filter(n => !isPastDate(n.trainingDate) && n.status === 'Pending CI Vetting');
+  const upcomingHq = (state.allHqActivities || []).filter(a => (a.date || '') >= today);
+  const upcomingUtns = (state.allTrainingNotices || []).filter(n => !isPastDate(n.trainingDate) && n.status === 'Approved');
+  const upcomingCount = upcomingHq.length + upcomingUtns.length;
+
+  // Exceptions: revisions needed, overdue tasks, or low-attendance flags
+  const revisionsCount =
+    (state.allTrainingNotices || []).filter(n => !isPastDate(n.trainingDate) && n.status === 'Revisions Needed').length +
+    (state.allLessonPlans || []).filter(lp => !isPastDate(lp.trainingDate) && lp.status === 'Revisions Needed').length;
+  const overdueTasks = (state.allTasks || []).filter(t => t.status !== 'Done' && t.dueDate && isPastDate(t.dueDate)).length;
+  const exceptionsCount = revisionsCount + overdueTasks;
+
+  // Build Approvals & Assurance queue
+  const queue = [];
+  awaitingTO.forEach(n => queue.push({
+    title: `Unit Training Notice — ${n.title || 'UTN'}`,
+    sub: `CI checked; TO decision required • ${n.trainingDate ? formatShortDayMonth(n.trainingDate) : 'TBD'}`,
+    sortDate: n.trainingDate || '9999-12-31',
+    btnLabel: 'DECIDE',
+    btnClass: 'bg-gold-500 hover:bg-gold-600 text-navy-950',
+    nav: { tab: 'vetting', subTab: 'utn', filterValue: 'Pending TO Approval' }
+  }));
+
+  awaitingCI.slice(0, 3).forEach(n => queue.push({
+    title: `Training notice — ${n.title || 'UTN'}`,
+    sub: `Awaiting CI vetting • ${n.trainingDate ? formatShortDayMonth(n.trainingDate) : 'TBD'}`,
+    sortDate: n.trainingDate || '9999-12-31',
+    btnLabel: 'REVIEW',
+    btnClass: 'bg-[#3b6694] hover:bg-[#2f537a] text-white',
+    nav: { tab: 'vetting', subTab: 'utn', filterValue: 'Pending CI Vetting' }
+  }));
+
+  (state.allDebriefMinutes || [])
+    .filter(m => m.status === 'Pending CI Approval')
+    .slice(0, 2)
+    .forEach(m => queue.push({
+      title: `Debrief minutes — ${m.title || 'Session debrief'}`,
+      sub: `${m.trainingDate ? formatShortDayMonth(m.trainingDate) : 'TBD'} • Pending review`,
+      sortDate: m.trainingDate || '9999-12-31',
+      btnLabel: 'REVIEW',
+      btnClass: 'bg-[#3b6694] hover:bg-[#2f537a] text-white',
+      nav: { tab: 'vetting', subTab: 'minutes', filterValue: 'Pending CI Approval' }
+    }));
+
+  queue.sort((a, b) => a.sortDate.localeCompare(b.sortDate));
+
+  const allocation = Number(state.budgetSettings?.annualAllocation || 0);
+  const spent = (state.allBudgetItems || []).reduce((sum, i) => sum + Number(i.amount || 0), 0);
+  const remaining = allocation - spent;
+
+  container.innerHTML = `
+    <div class="space-y-6">
+      <!-- BRIGHT, PRECISE OVERSIGHT HEADER -->
+      <header class="flex flex-col sm:flex-row sm:items-end justify-between gap-2 pb-1">
+        <div>
+          <h2 class="text-2xl sm:text-3xl font-extrabold text-navy-900 tracking-tight">Teacher Officer Oversight</h2>
+          <p class="text-xs sm:text-sm text-slate-500 mt-0.5">Governance, safeguarding and programme assurance.</p>
+        </div>
+        <div class="text-xs font-semibold text-slate-400">
+          ${escapeHtml(formatRankName(profile) || 'Teacher Officer')}
+        </div>
+      </header>
+
+      <!-- 3 KPI CARDS -->
+      <section class="grid grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-4" aria-label="Oversight summary">
+        ${renderKpiCard({
+          id: 'to-kpi-approvals',
+          accentColor: '#C6A45A',
+          label: 'Approvals',
+          value: awaitingTO.length,
+          sub: awaitingTO.length === 0 ? 'None awaiting TO' : 'Awaiting TO'
+        })}
+        ${renderKpiCard({
+          id: 'to-kpi-upcoming',
+          accentColor: '#3b6694',
+          label: 'Upcoming',
+          value: upcomingCount,
+          sub: `${upcomingUtns.length} UTN • ${upcomingHq.length} HQ`
+        })}
+        <div class="col-span-2 lg:col-span-1">
+          ${renderKpiCard({
+            id: 'to-kpi-exceptions',
+            accentColor: '#B94242',
+            label: 'Exceptions',
+            value: exceptionsCount,
+            sub: `${revisionsCount} revision${revisionsCount === 1 ? '' : 's'} • ${overdueTasks} overdue`
+          })}
+        </div>
+      </section>
+
+      <!-- 2-COLUMN BODY: APPROVALS & ASSURANCE + OVERSIGHT VIEW -->
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+        <section class="lg:col-span-7 bg-white rounded-2xl border border-slate-200 shadow-[0_1px_2px_rgba(8,25,48,0.04)] p-5 sm:p-6 space-y-4">
+          <div class="flex items-center justify-between gap-2">
+            <h3 class="text-xs font-extrabold uppercase tracking-wider text-brand-alert">Approvals &amp; Assurance</h3>
+            <button type="button" data-dash-nav="vetting" class="dash-nav-btn text-xs font-semibold text-slate-500 hover:text-navy-900">All queues →</button>
+          </div>
+
+          ${queue.length === 0 ? `
+            <div class="rounded-xl border border-dashed border-slate-200 bg-slate-50/70 p-8 text-center space-y-1">
+              <p class="text-sm font-semibold text-navy-900">All approvals up to date.</p>
+              <p class="text-xs text-slate-500">No Unit Training Notices or submissions require a decision right now.</p>
+            </div>
+          ` : `
+            <div class="divide-y divide-slate-100">
+              ${queue.slice(0, 5).map((item, idx) => `
+                <div class="py-3.5 first:pt-1 last:pb-1 flex items-center justify-between gap-3">
+                  <div class="min-w-0">
+                    <div class="text-sm font-bold text-navy-900 truncate">${escapeHtml(item.title)}</div>
+                    <div class="text-xs text-slate-500 mt-0.5 truncate">${escapeHtml(item.sub)}</div>
+                  </div>
+                  <button type="button" data-to-qidx="${idx}" class="to-q-btn shrink-0 px-4 py-1.5 rounded-full text-[11px] font-bold tracking-wide transition ${item.btnClass}">
+                    ${escapeHtml(item.btnLabel)}
+                  </button>
+                </div>
+              `).join('')}
+            </div>
+          `}
+        </section>
+
+        <section class="lg:col-span-5 bg-white rounded-2xl border border-slate-200 shadow-[0_1px_2px_rgba(8,25,48,0.04)] p-5 sm:p-6 flex flex-col justify-between gap-4">
+          <div class="space-y-3">
+            <h3 class="text-xs font-extrabold uppercase tracking-wider text-navy-900">Oversight View</h3>
+            <p class="text-xs text-slate-500 leading-relaxed">
+              Programme delivery, budget balance, and risk flags across the unit.
+            </p>
+            <div class="grid grid-cols-2 gap-2.5 text-xs">
+              <div class="rounded-xl bg-slate-50 border border-slate-200/80 p-3">
+                <div class="text-[10px] font-bold uppercase text-slate-400">Budget Balance</div>
+                <div class="text-base font-extrabold ${remaining >= 0 ? 'text-brand-green' : 'text-brand-alert'} mt-0.5">S$${remaining.toFixed(0)}</div>
+                <div class="text-[11px] text-slate-500">Annual ledger</div>
+              </div>
+              <div class="rounded-xl bg-slate-50 border border-slate-200/80 p-3">
+                <div class="text-[10px] font-bold uppercase text-slate-400">Awaiting CI</div>
+                <div class="text-base font-extrabold text-navy-900 mt-0.5">${awaitingCI.length}</div>
+                <div class="text-[11px] text-slate-500">UTN pipeline</div>
+              </div>
+            </div>
+          </div>
+
+          <div class="space-y-3 pt-1">
+            <button type="button" data-dash-nav="overview" class="dash-nav-btn inline-flex items-center justify-center px-5 py-2.5 rounded-full bg-brand-green hover:bg-brand-greenDark text-white text-xs font-bold tracking-wide transition">
+              OPEN OVERVIEW
+            </button>
+            <div class="flex flex-wrap gap-2 pt-2 border-t border-slate-100">
+              <button type="button" data-dash-nav="ops" data-dash-ops="budget" class="dash-nav-btn text-xs font-semibold text-navy-900 bg-slate-100 hover:bg-slate-200 px-3 py-1.5 rounded-lg transition">Budget</button>
+              <button type="button" data-dash-nav="sdp" class="dash-nav-btn text-xs font-semibold text-navy-900 bg-slate-100 hover:bg-slate-200 px-3 py-1.5 rounded-lg transition">SDP</button>
+              <button type="button" data-dash-nav="profiles" class="dash-nav-btn text-xs font-semibold text-navy-900 bg-slate-100 hover:bg-slate-200 px-3 py-1.5 rounded-lg transition">Profiles</button>
+            </div>
+          </div>
+        </section>
+      </div>
+    </div>
+  `;
+
+  document.getElementById('to-kpi-approvals')?.addEventListener('click', () => navigateTo('vetting', { subTab: 'utn', filterValue: 'Pending TO Approval' }));
+  document.getElementById('to-kpi-upcoming')?.addEventListener('click', () => navigateTo('schedule'));
+  document.getElementById('to-kpi-exceptions')?.addEventListener('click', () => navigateTo('ops', { opsSubTab: 'tasks' }));
+
+  container.querySelectorAll('.dash-nav-btn').forEach(btn => {
+    btn.addEventListener('click', () => navigateTo(btn.dataset.dashNav, { opsSubTab: btn.dataset.dashOps }));
+  });
+
+  container.querySelectorAll('.to-q-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const item = queue[Number(btn.dataset.toQidx)];
+      if (item?.nav) navigateTo(item.nav.tab, item.nav);
+    });
+  });
+}

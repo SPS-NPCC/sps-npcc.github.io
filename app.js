@@ -3,7 +3,7 @@ import { doc, getDoc, setDoc, collection, getDocs, onSnapshot, query, orderBy, s
 
 import { auth, db, provider, state, ROLE_TABS, ROLE_META, getRoleMode, escapeHtml, formatSGD, getMillis, todayISO, getPendingActionItemsForRole, getUpcomingBirthdays, isTaskAssignedToUser, formatRankName, navigateTo, getNotificationsForUser, markNotifRead, markAllNotifsRead, isQuietHoursSGT, showToast } from "./core.js";
 import { renderHomePage } from "./home.js";
-import { renderCadetDashboard, renderCLDashboard, renderCIDashboard } from "./dashboard.js?v=3.3";
+import { renderCadetDashboard, renderCLDashboard, renderCIDashboard, renderHODashboard, renderTODashboard } from "./dashboard.js?v=3.4";
 import { renderSubmissionsHub, renderVettingHub } from "./vetting.js";
 import { renderScheduleAndHq } from "./schedule.js";
 import { renderOpsHub, renderTaskManager } from "./ops.js";
@@ -727,6 +727,8 @@ export function renderContent() {
       if (state.activeRoleView === 'Cadet') return renderCadetDashboard(main);
       if (state.activeRoleView === 'CL') return renderCLDashboard(main);
       if (state.activeRoleView === 'CI') return renderCIDashboard(main);
+      if (state.activeRoleView === 'HO') return renderHODashboard(main);
+      if (state.activeRoleView === 'TO') return renderTODashboard(main);
       return renderHomePage(main);
     case 'unithub': return renderHomePage(main);
     case 'overview': return renderCommandOverview(main);
